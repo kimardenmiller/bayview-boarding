@@ -92,6 +92,23 @@ DEFERRED (revisit only if it actually blocks something)
 
 COMPLETED
 ---------
+- Nov 30, 2026 (v1.50.0): Admin can cancel an approved booking -
+  Suggested by Estee via Submit Idea ("How to cancel a booking from the
+  admin side?" - before this only a client could, from My Stays; admin
+  could only deny a pending request). An approved, not-yet-billed stay's
+  card has "Cancel Stay", which opens a box with an editable
+  cancellation fee prefilled from the current policy
+  (policyCancellationFee in calc.js - hours counted in the browser's
+  own timezone, fine for a prefill), $0 allowed. "Confirm Cancellation"
+  texts the client the existing "Stay Cancelled" message first (with
+  the fee note when the fee > 0), then admin-data's new cancelStay
+  action saves it (conditional on still approved + unbilled, 409
+  otherwise) and deletes the stay's 3 calendar events. A fee > 0 then
+  sits in Unbilled Stays with the existing Send Fee Text / Waive Fee;
+  $0 goes straight to Past Stays. New stays.cancelled_by column
+  ('client'/'admin', migration 20261130000000) so Past Stays says
+  "Cancelled by admin" vs "by the client"; the portal's cancel now sets
+  'client'. 10 new React tests (296), 5 new admin-data Deno tests.
 - Nov 30, 2026 (v1.49.2): Christmas Eve (Dec 24) is now a holiday
   night too, on request - getHolidayWindows in src/calc.js makes
   Christmas a Dec 24-25 window. Same admin-set upcharge (30%) as every

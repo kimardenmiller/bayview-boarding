@@ -429,7 +429,7 @@ async function cancelStay(supabase: Supabase, token: unknown, stayId: unknown, e
   // approve/deny (or a double tap) can't be overwritten.
   const { data: updated, error: updateErr } = await supabase
     .from("stays")
-    .update({ approval_status: "cancelled", cancelled_at: new Date().toISOString(), cancellation_fee: quote.cancelFee })
+    .update({ approval_status: "cancelled", cancelled_at: new Date().toISOString(), cancellation_fee: quote.cancelFee, cancelled_by: "client" })
     .eq("id", stay.id).eq("approval_status", stay.approval_status)
     .select("id");
   if (updateErr) throw updateErr;

@@ -1,7 +1,7 @@
 import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import App from './App';
-import { formatDate, calcAge, calcCost, calcCostBreakdown, formatCostBreakdownText, isHolidayNight, getHolidayWindows, todayISO, formatMoney, isoFromLocalDate, formatTime12h, groupPortalStays, formatCancellationPolicy } from './calc';
+import { formatDate, calcAge, calcCost, calcCostBreakdown, formatCostBreakdownText, isHolidayNight, getHolidayWindows, todayISO, formatMoney, isoFromLocalDate, formatTime12h, groupPortalStays, formatCancellationPolicy, policyCancellationFee } from './calc';
 import { supabase } from './supabase';
 import { SETTINGS } from './settings';
 
@@ -3578,6 +3578,25 @@ describe('groupPortalStays', () => {
   });
 });
 
+describe('policyCancellationFee (admin cancel prefill, Nov 30, 2026)', () => {
+  const policy = { lateHours: 72, lastMinuteHours: 24, earlyFeePercent: 0, lateFeePercent: 50, lastMinuteFeePercent: 75 };
+  const now = new Date(2026, 11, 1, 9, 0); // Dec 1, 9:00 AM local
+  test('free more than 72 hours out', () => {
+    expect(policyCancellationFee(policy, '2026-12-05', '09:00:00', 210, now)).toEqual({ percent: 0, fee: 0 });
+  });
+  test('the middle tier within 72 hours, exactly 72 counting as inside', () => {
+    expect(policyCancellationFee(policy, '2026-12-04', '09:00:00', 210, now)).toEqual({ percent: 50, fee: 105 });
+  });
+  test('the last-minute tier within 24 hours, and after drop-off has passed', () => {
+    expect(policyCancellationFee(policy, '2026-12-01', '17:00:00', 210, now)).toEqual({ percent: 75, fee: 157.5 });
+    expect(policyCancellationFee(policy, '2026-11-30', '09:00:00', 210, now)).toEqual({ percent: 75, fee: 157.5 });
+  });
+  test('rounds to the cent and treats a missing estimate or drop time sensibly', () => {
+    expect(policyCancellationFee(policy, '2026-12-02', '09:00:00', 99.99, now)).toEqual({ percent: 75, fee: 74.99 });
+    expect(policyCancellationFee(policy, '2026-12-03', null, null, now)).toEqual({ percent: 50, fee: 0 });
+  });
+});
+
 describe('formatCancellationPolicy', () => {
   const policy = { lateHours: 72, lastMinuteHours: 24, earlyFeePercent: 0, lateFeePercent: 50, lastMinuteFeePercent: 75 };
   test('reads the 3 tiers in plain English, calling a 0% first tier "free"', () => {
@@ -3904,6 +3923,86 @@ describe('Admin — cancelled stays (client portal phase 2, Oct 29, 2026)', () =
     expect(screen.getByText('Nothing billed and awaiting payment right now.')).toBeInTheDocument();
     const past = document.querySelector('.past-stays-section');
     expect(within(past).getByText('3 stays')).toBeInTheDocument();
+  });
+
+  // Admin cancelling an approved booking (Nov 30, 2026 - Suggested by Estee).
+  const approvedStay = (id, extra) => ({
+    id, check_in: daysFromToday(2), check_out: daysFromToday(5), drop_time: '09:00:00', pickup_time: '09:00:00',
+    estimated_cost: 210, number_of_dogs: 1, submitted_at: '2026-01-01T00:00:00Z', approval_status: 'approved',
+    billed_at: null, paid_at: null, ...extra,
+  });
+
+  test('Cancel Stay prefills the policy fee, lets admin change it, texts the client first, then cancels with that fee', async () => {
+    const adminCalls = await loginWith(dogWith([approvedStay('a1')]));
+    const section = document.querySelector('.unbilled-section');
+    fireEvent.click(within(section).getByText('View'));
+    fireEvent.click(within(section).getByText('Cancel Stay'));
+    const feeInput = within(section).getByLabelText('Cancellation fee');
+    expect(feeInput.value).toBe('105'); // 50% of $210, within 72 hours
+    expect(within(section).getByText(/Policy: 50% of the \$210 estimate/)).toBeInTheDocument();
+    fireEvent.change(feeInput, { target: { value: '60' } });
+    fireEvent.click(within(section).getByText('Confirm Cancellation'));
+    await waitFor(() => expect(adminCalls.some(c => c.action === 'cancelStay')).toBe(true));
+    const sms = supabase.functions.invoke.mock.calls.find(([fn, o]) => fn === 'send-confirmation' && o.body.type === 'cancelled')[1].body;
+    expect(sms.cancellation_fee).toBe(60);
+    expect(sms.owner_phone).toBe('6505551111');
+    expect(sms.message_template).toBe(DEFAULT_SETTINGS.smsCancelled);
+    expect(adminCalls.find(c => c.action === 'cancelStay')).toMatchObject({ stayId: 'a1', cancellationFee: 60 });
+    // Text first, then the save.
+    const order = supabase.functions.invoke.mock.calls.map(([fn, o]) => (fn === 'admin-data' ? o.body.action : fn === 'send-confirmation' ? o.body.type : null)).filter(Boolean);
+    expect(order.indexOf('cancelled')).toBeLessThan(order.indexOf('cancelStay'));
+  });
+
+  test('Keep Stay closes the cancel box without doing anything', async () => {
+    const adminCalls = await loginWith(dogWith([approvedStay('a1')]));
+    const section = document.querySelector('.unbilled-section');
+    fireEvent.click(within(section).getByText('View'));
+    fireEvent.click(within(section).getByText('Cancel Stay'));
+    fireEvent.click(within(section).getByText('Keep Stay'));
+    expect(within(section).queryByLabelText('Cancellation fee')).not.toBeInTheDocument();
+    expect(adminCalls.some(c => c.action === 'cancelStay')).toBe(false);
+  });
+
+  test('a fee that is blank or negative cannot be confirmed', async () => {
+    await loginWith(dogWith([approvedStay('a1')]));
+    const section = document.querySelector('.unbilled-section');
+    fireEvent.click(within(section).getByText('View'));
+    fireEvent.click(within(section).getByText('Cancel Stay'));
+    fireEvent.change(within(section).getByLabelText('Cancellation fee'), { target: { value: '-5' } });
+    expect(within(section).getByText('Confirm Cancellation')).toBeDisabled();
+    fireEvent.change(within(section).getByLabelText('Cancellation fee'), { target: { value: '' } });
+    expect(within(section).getByText('Confirm Cancellation')).toBeDisabled();
+  });
+
+  test('if the text fails, the stay is not cancelled', async () => {
+    const adminCalls = await loginWith(dogWith([approvedStay('a1')]));
+    const realInvoke = supabase.functions.invoke.getMockImplementation();
+    supabase.functions.invoke.mockImplementation((fn, opts) => (
+      fn === 'send-confirmation' ? Promise.resolve({ data: null, error: { message: 'Twilio down' } }) : realInvoke(fn, opts)
+    ));
+    const section = document.querySelector('.unbilled-section');
+    fireEvent.click(within(section).getByText('View'));
+    fireEvent.click(within(section).getByText('Cancel Stay'));
+    fireEvent.click(within(section).getByText('Confirm Cancellation'));
+    expect(await within(section).findByText('Failed to send. Please try again.')).toBeInTheDocument();
+    expect(adminCalls.some(c => c.action === 'cancelStay')).toBe(false);
+  });
+
+  test('a billed stay has no Cancel Stay button', async () => {
+    await loginWith(dogWith([approvedStay('a1', { billed_at: '2026-10-29T16:00:00Z' })]));
+    const section = document.querySelector('.awaiting-payment-section');
+    fireEvent.click(within(section).getByText('View'));
+    expect(within(section).queryByText('Cancel Stay')).not.toBeInTheDocument();
+  });
+
+  test('Past Stays says who cancelled', async () => {
+    await loginWith(dogWith([
+      cancelledStay('byAdmin', { cancellation_fee: 0, cancelled_by: 'admin' }),
+    ]));
+    fireEvent.click(within(document.querySelector('.past-stays-section')).getByText('Kim'));
+    await screen.findByRole('heading', { name: 'Kim' });
+    fireEvent.click(screen.getByText('View'));
+    expect(screen.getByText(/Cancelled by admin/)).toBeInTheDocument();
   });
 
   test('the Cancellation Policy editor saves all 3 tiers', async () => {

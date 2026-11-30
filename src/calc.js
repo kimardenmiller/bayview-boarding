@@ -349,6 +349,21 @@ export function groupPortalStays(stays, today) {
 // 2026), shown on the booking form and in My Stays - e.g. "Free
 // cancellation more than 72 hours before drop-off · 50% fee within 72
 // hours · 75% fee within 24 hours".
+// What the cancellation policy would charge for cancelling right now -
+// the admin panel's Cancel Stay prefill (Nov 30, 2026). Same tiers and
+// rounding as the portal function's cancellationFeeFor, but hours are
+// counted in the browser's own timezone (Kim/Estee's, Pacific) rather
+// than in Postgres - fine for a prefill admin can overwrite anyway.
+// A missing drop time counts as 9:00 AM, same fallback as the calendar.
+export function policyCancellationFee(policy, checkIn, dropTime, estimatedCost, now = new Date()) {
+  const drop = (dropTime || '09:00:00').slice(0, 5);
+  const hoursLeft = (new Date(`${checkIn}T${drop}:00`) - now) / 3600000;
+  const percent = hoursLeft > policy.lateHours ? policy.earlyFeePercent
+    : hoursLeft > policy.lastMinuteHours ? policy.lateFeePercent
+    : policy.lastMinuteFeePercent;
+  return { percent, fee: Math.round((Number(estimatedCost) || 0) * percent) / 100 };
+}
+
 export function formatCancellationPolicy(p) {
   const early = p.earlyFeePercent > 0
     ? `${p.earlyFeePercent}% fee more than ${p.lateHours} hours before drop-off`

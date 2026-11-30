@@ -381,6 +381,7 @@ Deno.test('cancel: an approved stay inside the policy is cancelled with its fee,
     const stay = stub.tables.stays[0];
     assertEquals(stay.approval_status, 'cancelled');
     assertEquals(stay.cancellation_fee, 105);
+    assertEquals(stay.cancelled_by, 'client');
     assert(typeof stay.cancelled_at === 'string');
     assertEquals(stub.calendarDeletes.sort(), ['ev-all', 'ev-drop', 'ev-pick']);
     assertEquals([stay.calendar_allday_event_id, stay.calendar_dropoff_event_id, stay.calendar_pickup_event_id], [null, null, null]);

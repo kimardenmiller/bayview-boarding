@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { supabase } from './supabase';
-import { formatDate, calcAge, calcCostBreakdown, formatCostBreakdownText, formatMoney, formatCancellationPolicy } from './calc';
+import { formatDate, calcAge, calcCostBreakdown, formatCostBreakdownText, formatMoney, formatCancellationPolicy, policyCancellationFee } from './calc';
 import { DEFAULT_BROADCAST_MESSAGE, DEFAULT_SMS_FOOTER, DEFAULT_SMS_TEMPLATES, FEEDBACK_STATUSES } from './defaults';
 import CostBreakdown from './CostBreakdown';
 import Field from './Field';
@@ -142,6 +142,14 @@ export default function AdminView({
   // text was added Sept 30, 2026, on request - same "send the text
   // FIRST, then persist" ordering as approve/deny/bill below now.
   const [markingPaidId, setMarkingPaidId] = useState(null);
+  // Admin cancelling an approved, not-yet-billed stay (Nov 30, 2026 -
+  // Suggested by Estee). cancelingStayId is whose cancel box is open;
+  // cancelFeeDrafts holds each box's editable fee (prefilled from the
+  // policy when the box opens).
+  const [cancelingStayId, setCancelingStayId] = useState(null);
+  const [cancelFeeDrafts, setCancelFeeDrafts] = useState({});
+  const [cancelSendingId, setCancelSendingId] = useState(null);
+  const [cancelStatus, setCancelStatus] = useState({});
   const [paidStatus, setPaidStatus] = useState({});
   // Click-to-expand (Sept 17, 2026 - replaced "every field always visible
   // inline" now that the list includes every unbilled stay, not just
@@ -619,6 +627,47 @@ export default function AdminView({
       setBillingSendStatus(prev => ({ ...prev, [stay.id]: 'Failed to waive. Please try again.' }));
       return;
     }
+    setDogs(data.dogs);
+    setTotalStays(data.totalStays);
+  }
+
+  function openCancelBox(stay) {
+    const { fee } = policyCancellationFee(cancellationPolicy, stay.check_in, stay.drop_time, stay.estimated_cost);
+    setCancelFeeDrafts(prev => ({ ...prev, [stay.id]: String(fee) }));
+    setCancelStatus(prev => ({ ...prev, [stay.id]: null }));
+    setCancelingStayId(stay.id);
+  }
+
+  // Same "text FIRST, then persist" ordering as approve/deny/bill: the
+  // stay only becomes cancelled once the client has actually been told.
+  // Reuses the "Stay Cancelled" text a client cancel sends - its wording
+  // ("has been cancelled" + the fee note) fits either side. A fee > 0
+  // then lands in Unbilled Stays for Send Fee Text / Waive Fee.
+  async function cancelStayAsAdmin(stay) {
+    const fee = Number(cancelFeeDrafts[stay.id]);
+    setCancelSendingId(stay.id);
+    setCancelStatus(prev => ({ ...prev, [stay.id]: null }));
+    const { data: smsData, error: smsErr } = await supabase.functions.invoke('send-confirmation', {
+      body: {
+        type: 'cancelled', owner_name: stay.ownerName, owner_phone: stay.ownerPhone,
+        dog_name: stay.dogNames.join(' & '), check_in: stay.check_in, check_out: stay.check_out,
+        cancellation_fee: fee, message_template: smsTemplates.cancelled,
+      },
+    });
+    if (smsErr || smsData?.error) {
+      setCancelSendingId(null);
+      setCancelStatus(prev => ({ ...prev, [stay.id]: 'Failed to send. Please try again.' }));
+      return;
+    }
+    const { data, error: fnError } = await supabase.functions.invoke('admin-data', {
+      body: { password: pw, action: 'cancelStay', stayId: stay.id, cancellationFee: fee },
+    });
+    setCancelSendingId(null);
+    if (fnError || data?.error) {
+      setCancelStatus(prev => ({ ...prev, [stay.id]: 'Texted, but failed to save the cancellation - it may still show as booked.' }));
+      return;
+    }
+    setCancelingStayId(null);
     setDogs(data.dogs);
     setTotalStays(data.totalStays);
   }
@@ -1192,7 +1241,7 @@ export default function AdminView({
               <div className="stay-meta">
                 {replacedByStayId.has(s.id)
                   ? `Replaced by a date change (${formatDate(replacedByStayId.get(s.id).check_in)} – ${formatDate(replacedByStayId.get(s.id).check_out)})`
-                  : 'Cancelled by the client'}{s.cancelled_at ? ` on ${formatDate(s.cancelled_at.slice(0, 10))}` : ''} · {
+                  : s.cancelled_by === 'admin' ? 'Cancelled by admin' : 'Cancelled by the client'}{s.cancelled_at ? ` on ${formatDate(s.cancelled_at.slice(0, 10))}` : ''} · {
                   Number(s.cancellation_fee) > 0
                     ? `Cancellation fee: $${formatMoney(s.cancellation_fee)} of a $${formatMoney(s.estimated_cost)} estimate${s.cancellation_fee_waived_at ? ' (waived)' : ''}`
                     : 'No cancellation fee'
@@ -1371,8 +1420,51 @@ export default function AdminView({
                 {requestActionStatus[s.id] && (
                   <span className="field-error" style={{ fontSize: '0.78rem' }}>{requestActionStatus[s.id]}</span>
                 )}
+                {!s.billed_at && !isEditing && cancelingStayId !== s.id && (
+                  <button className="btn-secondary" style={{ padding: '4px 10px', fontSize: '0.78rem' }} onClick={() => openCancelBox(s)}>
+                    Cancel Stay
+                  </button>
+                )}
               </div>
             )}
+            {s.approval_status === 'approved' && !s.billed_at && cancelingStayId === s.id && (() => {
+              const { percent } = policyCancellationFee(cancellationPolicy, s.check_in, s.drop_time, s.estimated_cost);
+              const draft = cancelFeeDrafts[s.id] ?? '';
+              const feeValid = draft.trim() !== '' && Number.isFinite(Number(draft)) && Number(draft) >= 0;
+              return (
+                <div style={{ marginTop: 10, padding: 10, border: '1.5px solid #D5D9DE', borderRadius: 8 }}>
+                  <div className="stay-meta">
+                    Cancel this stay and text {s.ownerName} that it's cancelled. Policy: {percent}% of the ${formatMoney(s.estimated_cost)} estimate - change the fee if you like ($0 for no fee).
+                  </div>
+                  <div style={{ display: 'flex', gap: 8, alignItems: 'center', marginTop: 8, flexWrap: 'wrap' }}>
+                    <label htmlFor={`cancel-fee-${s.id}`} style={{ fontSize: '0.85rem' }}>Cancellation fee</label>
+                    <span style={{ fontSize: '0.85rem' }}>$</span>
+                    <input
+                      id={`cancel-fee-${s.id}`}
+                      type="number"
+                      min="0"
+                      value={draft}
+                      onChange={e => setCancelFeeDrafts(prev => ({ ...prev, [s.id]: e.target.value }))}
+                      style={{ width: 90, padding: '6px 10px', border: '1.5px solid #D5D9DE', borderRadius: 6, fontSize: '0.85rem' }}
+                    />
+                    <button
+                      className="btn-primary"
+                      style={{ padding: '4px 10px', fontSize: '0.78rem', background: '#B5543C' }}
+                      disabled={!feeValid || cancelSendingId === s.id}
+                      onClick={() => cancelStayAsAdmin(s)}
+                    >
+                      {cancelSendingId === s.id ? 'Cancelling...' : 'Confirm Cancellation'}
+                    </button>
+                    <button className="btn-secondary" style={{ padding: '4px 10px', fontSize: '0.78rem' }} disabled={cancelSendingId === s.id} onClick={() => setCancelingStayId(null)}>
+                      Keep Stay
+                    </button>
+                    {cancelStatus[s.id] && (
+                      <span className="field-error" style={{ fontSize: '0.78rem' }}>{cancelStatus[s.id]}</span>
+                    )}
+                  </div>
+                </div>
+              );
+            })()}
           </div>
         )}
       </div>

@@ -74,7 +74,7 @@ function shapeDog(d: RawDog) {
 }
 
 const DOGS_SELECT =
-  "id, name, breed, dob, spay_neuter, aggression_history, aggression_detail, health_concerns, health_detail, owner:owners(name, phone, email), stay_dogs(name, breed, dob, spay_neuter, aggression_history, aggression_detail, health_concerns, health_detail, photo_paths, stay:stays(id, check_in, check_out, drop_time, pickup_time, notes, estimated_cost, number_of_dogs, submitted_at, waiver_snapshot, billed_at, paid_at, approval_status, approved_at, denied_at, denial_reason, replaces_stay_id, cancelled_at, cancellation_fee, cancellation_fee_waived_at))";
+  "id, name, breed, dob, spay_neuter, aggression_history, aggression_detail, health_concerns, health_detail, owner:owners(name, phone, email), stay_dogs(name, breed, dob, spay_neuter, aggression_history, aggression_detail, health_concerns, health_detail, photo_paths, stay:stays(id, check_in, check_out, drop_time, pickup_time, notes, estimated_cost, number_of_dogs, submitted_at, waiver_snapshot, billed_at, paid_at, approval_status, approved_at, denied_at, denial_reason, replaces_stay_id, cancelled_at, cancelled_by, cancellation_fee, cancellation_fee_waived_at))";
 
 const DOG_PHOTOS_BUCKET = "dog-photos";
 // A dog photo's Storage bucket is private (see the Sept 21, 2026
@@ -260,10 +260,10 @@ export async function handleRequest(req: Request): Promise<Response> {
 
   try {
     const body = await req.json();
-    const { password, action, stayId, checkIn, checkOut, dropTime, pickupTime, estimatedCost, denialReason } = body as {
+    const { password, action, stayId, checkIn, checkOut, dropTime, pickupTime, estimatedCost, denialReason, cancellationFee } = body as {
       password?: string; action?: string; stayId?: string;
       checkIn?: string; checkOut?: string; dropTime?: string | null; pickupTime?: string | null;
-      estimatedCost?: number; denialReason?: string | null;
+      estimatedCost?: number; denialReason?: string | null; cancellationFee?: unknown;
     };
 
     if (password !== ADMIN_PASSWORD) {
@@ -416,19 +416,26 @@ export async function handleRequest(req: Request): Promise<Response> {
         .select("id");
       if (retireErr) throw retireErr;
       if (!retired?.length) return;
+      await removeStayFromCalendar(originalId);
+    }
 
-      const { data: original, error: originalErr } = await supabase.from("stays")
+    // Deletes a just-cancelled stay's 3 calendar events, best-effort -
+    // only the ids actually deleted get cleared, so a failed delete still
+    // leaves a trail to the stale event. Shared by retireReplacedStay and
+    // cancelStay.
+    async function removeStayFromCalendar(id: string) {
+      const { data: row, error: rowErr } = await supabase.from("stays")
         .select("calendar_allday_event_id, calendar_dropoff_event_id, calendar_pickup_event_id")
-        .eq("id", originalId).single();
-      if (originalErr) { console.error("admin-data: couldn't read replaced stay's calendar ids", originalErr); return; }
+        .eq("id", id).single();
+      if (rowErr) { console.error("admin-data: couldn't read a cancelled stay's calendar ids", rowErr); return; }
       const cleared: Record<string, null> = {};
       for (const column of ["calendar_allday_event_id", "calendar_dropoff_event_id", "calendar_pickup_event_id"]) {
-        const eventId = (original as Record<string, string | null>)[column];
+        const eventId = (row as Record<string, string | null>)[column];
         if (eventId && await deleteCalendarEvent(eventId)) cleared[column] = null;
       }
       if (Object.keys(cleared).length > 0) {
-        const { error: clearErr } = await supabase.from("stays").update(cleared).eq("id", originalId);
-        if (clearErr) console.error("admin-data: deleted replaced stay's events but couldn't clear their ids", clearErr);
+        const { error: clearErr } = await supabase.from("stays").update(cleared).eq("id", id);
+        if (clearErr) console.error("admin-data: deleted a cancelled stay's events but couldn't clear their ids", clearErr);
       }
     }
 
@@ -542,6 +549,34 @@ export async function handleRequest(req: Request): Promise<Response> {
         if (await syncStayCalendarEvent(s.id, { createIfMissing: true })) backfilledCount++;
       }
       return json({ ...(await fetchDogsAndTotals()), backfilledCount });
+    } else if (action === "cancelStay") {
+      // Admin cancelling an approved booking (Nov 30, 2026 - Suggested by
+      // Estee: "How to cancel a booking from the admin side?"). The fee is
+      // whatever admin entered - the panel prefills it from the
+      // cancellation policy, but it's admin's call, so it isn't recomputed
+      // here (unlike the portal's client cancel). The "stay cancelled"
+      // text goes out client-side FIRST, same ordering as approve/deny/
+      // bill. A fee > 0 then shows in Unbilled Stays (Send Fee Text /
+      // Waive Fee); $0 goes straight to Past Stays.
+      if (!stayId) return json({ error: "stayId is required" }, 400);
+      const fee = typeof cancellationFee === "number" ? cancellationFee : NaN;
+      if (!Number.isFinite(fee) || fee < 0) {
+        return json({ error: "cancellationFee must be a number, 0 or more" }, 400);
+      }
+      // Conditional, so a stay that's already billed, cancelled by the
+      // client a moment ago, or not approved can't be overwritten.
+      const { data: cancelled, error: cancelErr } = await supabase.from("stays")
+        .update({
+          approval_status: "cancelled", cancelled_at: new Date().toISOString(),
+          cancellation_fee: Math.round(fee * 100) / 100, cancelled_by: "admin",
+        })
+        .eq("id", stayId).in("approval_status", ["approved"]).is("billed_at", null)
+        .select("id");
+      if (cancelErr) throw cancelErr;
+      if (!cancelled?.length) {
+        return json({ error: "This stay can't be cancelled - it may already be billed or cancelled. Refresh and check." }, 409);
+      }
+      await removeStayFromCalendar(stayId);
     } else if (action === "billCancellationFee") {
       // A client cancelled from My Stays and owes a fee (Oct 29, 2026) -
       // the fee text itself is sent client-side FIRST (send-confirmation

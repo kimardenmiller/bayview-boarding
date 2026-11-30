@@ -878,6 +878,93 @@ for (const [action, column] of [['billCancellationFee', 'billed_at'], ['waiveCan
   });
 }
 
+// ── Admin cancelling an approved stay (Nov 30, 2026 - Suggested by Estee) ──
+
+function approvedStay(extra: Record<string, unknown> = {}) {
+  return {
+    id: 'stay-x', approval_status: 'approved',
+    calendar_allday_event_id: 'ev-all', calendar_dropoff_event_id: 'ev-drop', calendar_pickup_event_id: 'ev-pick',
+    ...extra,
+  };
+}
+
+Deno.test('cancelStay: requires stayId', async () => {
+  const stub = stubSupabase();
+  try {
+    const res = await handleRequest(postRequest({ password: ADMIN_PASSWORD, action: 'cancelStay', cancellationFee: 0 }));
+    assertEquals(res.status, 400);
+  } finally {
+    stub.restore();
+  }
+});
+
+Deno.test('cancelStay: rejects a missing, negative or non-numeric fee without changing anything', async () => {
+  for (const cancellationFee of [undefined, -5, 'abc', null]) {
+    const stay = approvedStay();
+    const stub = stubSupabase({ staysById: { 'stay-x': stay } });
+    try {
+      const res = await handleRequest(postRequest({ password: ADMIN_PASSWORD, action: 'cancelStay', stayId: 'stay-x', cancellationFee }));
+      assertEquals(res.status, 400);
+      assertEquals(stub.calls.some((c) => c.method === 'PATCH'), false);
+      assertEquals(stay.approval_status, 'approved');
+    } finally {
+      stub.restore();
+    }
+  }
+});
+
+Deno.test('cancelStay: cancels an approved stay with the fee admin entered, marked as by admin, and takes it off the calendar', async () => {
+  const stay = approvedStay();
+  const stub = stubSupabase({ staysById: { 'stay-x': stay } });
+  try {
+    const res = await handleRequest(postRequest({ password: ADMIN_PASSWORD, action: 'cancelStay', stayId: 'stay-x', cancellationFee: 87.5 }));
+    assertEquals(res.status, 200);
+    const s = stay as Record<string, unknown>;
+    assertEquals(s.approval_status, 'cancelled');
+    assertEquals(s.cancellation_fee, 87.5);
+    assertEquals(s.cancelled_by, 'admin');
+    assertEquals(typeof s.cancelled_at, 'string');
+    const deletes = stub.calls.filter((c) => c.table === 'google-calendar-event' && c.method === 'DELETE').map((c) => c.search!.split('/').pop());
+    assertEquals(deletes.sort(), ['ev-all', 'ev-drop', 'ev-pick']);
+    assertEquals(s.calendar_allday_event_id, null);
+    assertEquals(s.calendar_dropoff_event_id, null);
+    assertEquals(s.calendar_pickup_event_id, null);
+    // Hands back the refreshed admin list like every other action.
+    assertEquals(Array.isArray((await res.json()).dogs), true);
+  } finally {
+    stub.restore();
+  }
+});
+
+Deno.test('cancelStay: a $0 fee is allowed (admin waiving it up front)', async () => {
+  const stay = approvedStay();
+  const stub = stubSupabase({ staysById: { 'stay-x': stay } });
+  try {
+    const res = await handleRequest(postRequest({ password: ADMIN_PASSWORD, action: 'cancelStay', stayId: 'stay-x', cancellationFee: 0 }));
+    assertEquals(res.status, 200);
+    assertEquals((stay as Record<string, unknown>).cancellation_fee, 0);
+  } finally {
+    stub.restore();
+  }
+});
+
+Deno.test('cancelStay: only an approved, not-yet-billed stay can be cancelled - anything else is refused and left alone', async () => {
+  for (const status of ['pending', 'denied', 'cancelled']) {
+    const stay = approvedStay({ approval_status: status });
+    const stub = stubSupabase({ staysById: { 'stay-x': stay } });
+    try {
+      const res = await handleRequest(postRequest({ password: ADMIN_PASSWORD, action: 'cancelStay', stayId: 'stay-x', cancellationFee: 10 }));
+      assertEquals(res.status, 409);
+      assertEquals(stay.approval_status, status);
+      assertEquals(stub.calls.filter((c) => c.table === 'google-calendar-event').length, 0);
+      const patch = stub.calls.find((c) => c.table === 'stays' && c.method === 'PATCH')!;
+      assertEquals(patch.search!.includes('billed_at=is.null'), true);
+    } finally {
+      stub.restore();
+    }
+  }
+});
+
 Deno.test('rejects an unknown action', async () => {
   const stub = stubSupabase();
   try {
