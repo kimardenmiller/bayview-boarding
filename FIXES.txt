@@ -92,6 +92,12 @@ DEFERRED (revisit only if it actually blocks something)
 
 COMPLETED
 ---------
+- Nov 30, 2026 (v1.49.2): Christmas Eve (Dec 24) is now a holiday
+  night too, on request - getHolidayWindows in src/calc.js makes
+  Christmas a Dec 24-25 window. Same admin-set upcharge (30%) as every
+  other holiday. Applies to new estimates/recalculations only; a stay
+  already estimated keeps its stored estimated_cost until admin edits
+  and recalculates it.
 - Nov 3, 2026 (v1.49.1): Supabase blocked the whole project (402 on
   every call - site, booking, admin, reminders all down) after cached
   egress hit 7.77 GB of the free plan's 5.5 GB. Cause: the 9 About

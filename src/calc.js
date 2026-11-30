@@ -118,7 +118,7 @@ export function getHolidayWindows(year) {
   const thanksgiving = nthWeekdayOfMonth(year, 10, 4, 4); // 4th Thursday of November
   windows.push([isoFromLocalDate(thanksgiving), isoFromLocalDate(addDays(thanksgiving, 1))]); // + day after
 
-  single(new Date(year, 11, 25));                      // Christmas
+  windows.push([isoFromLocalDate(new Date(year, 11, 24)), isoFromLocalDate(new Date(year, 11, 25))]); // Christmas Eve + Christmas (Eve added Nov 30, 2026)
   single(new Date(year, 11, 31));                      // New Year's Eve
 
   return windows;

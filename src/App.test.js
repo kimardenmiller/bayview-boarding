@@ -740,7 +740,13 @@ describe('isHolidayNight', () => {
   test('Christmas and New Year\'s Eve', () => {
     expect(isHolidayNight('2026-12-25')).toBe(true);
     expect(isHolidayNight('2026-12-31')).toBe(true);
-    expect(isHolidayNight('2026-12-24')).toBe(false);
+    expect(isHolidayNight('2026-12-23')).toBe(false);
+    expect(isHolidayNight('2026-12-26')).toBe(false);
+  });
+
+  test('Christmas Eve', () => {
+    expect(isHolidayNight('2026-12-24')).toBe(true);
+    expect(isHolidayNight('2027-12-24')).toBe(true);
   });
 
   test('an ordinary weekday is not a holiday', () => {
