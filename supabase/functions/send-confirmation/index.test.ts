@@ -310,6 +310,22 @@ Deno.test('with no message_template, type pickup: builds the pickup-tomorrow mes
   }
 });
 
+Deno.test('with no message_template, type pickup_soon: builds the 2-hour "pickup is almost here, text us your ETA" message (Nov 30, 2026)', async () => {
+  const stub = stubEnvironment();
+  try {
+    await handleRequest(sendRequest({
+      type: 'pickup_soon', owner_name: 'Kim Miller', owner_phone: '4155550199', dog_name: 'Rex',
+      check_out: '2026-10-03', pickup_time: '14:30:00',
+    }));
+    assertEquals(
+      stub.calls[0].body,
+      `Hi Kim! Rex's pickup time (2:30 PM) is almost here. When you're en route, please text us on the shared group thread mentioned below with your ETA! 😊 — Kim & Estee\n\n${FILLED_FOOTER}`,
+    );
+  } finally {
+    stub.restore();
+  }
+});
+
 Deno.test('with a message_template: fills {pickupDate}/{pickupTime} for a pickup send', async () => {
   const stub = stubEnvironment();
   try {

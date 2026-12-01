@@ -55,6 +55,7 @@ const DEFAULT_SETTINGS = {
   smsReminder: 'Hi {firstName}! reminder, bring {packingList}.',
   smsBilling: 'Hi {firstName}! total ${finalCost}.',
   smsPickupReminder: 'Bye {dogName}! pickup at {pickupDate} {pickupTime}.',
+  smsPickupSoon: 'Almost {pickupTime} - text us your ETA!',
   smsFooter: 'Reply STOP to opt out. Text {primaryManagerPhone}/{secondaryManagerPhone}.',
   smsRequestReceived: 'Hi {firstName}! Request received for {dogName}.',
   smsDenied: 'Hi {firstName}! Sorry, we can\'t take {dogName}.{denialReason}',
@@ -3478,6 +3479,21 @@ describe('Admin — logged in', () => {
     expect(supabase.functions.invoke).not.toHaveBeenCalledWith('settings', {
       body: expect.objectContaining({ updates: expect.objectContaining({ smsConfirmation: expect.anything() }) }),
     });
+  });
+
+  test('the 2-hour "Pickup Almost Here" template is editable, saves as smsPickupSoon, and resets to the built-in default (Nov 30, 2026)', async () => {
+    await loginAsAdmin();
+    const smsEditor = within(document.querySelector('.sms-editor'));
+    const box = smsEditor.getByDisplayValue(DEFAULT_SETTINGS.smsPickupSoon);
+    fireEvent.change(box, { target: { value: 'On your way? {pickupTime}' } });
+    fireEvent.click(smsEditor.getByText('Save Pickup Almost Here (2 hrs before) Text'));
+    await waitFor(() => expect(supabase.functions.invoke).toHaveBeenCalledWith('settings', {
+      body: { password: 'correct-password', updates: { smsPickupSoon: 'On your way? {pickupTime}' } },
+    }));
+
+    fireEvent.click(within(box.closest('div')).getByText('Reset to Default'));
+    expect(box.value).toContain('is almost here');
+    expect(box.value).toContain('with your ETA');
   });
 
   test('"Reset to Default" loads the current built-in template into the box without saving it - admin still has to click Save', async () => {

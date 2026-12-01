@@ -58,6 +58,7 @@ interface SettingsRow {
   sms_reminder: string;
   sms_billing: string;
   sms_pickup_reminder: string;
+  sms_pickup_soon: string;
   sms_footer: string;
   sms_request_received: string;
   sms_denied: string;
@@ -79,7 +80,7 @@ interface SettingsRow {
 // that must never reach a public read, since those are the actual phone
 // numbers those placeholders get filled with.
 const PUBLIC_COLUMNS =
-  "day_rate, minimum_stay, multi_dog_discount, holiday_upcharge, vets, packing_list, sms_confirmation, sms_reminder, sms_billing, sms_pickup_reminder, sms_footer, sms_request_received, sms_denied, sms_paid, sms_cancelled, sms_cancellation_fee, cancellation_policy, about_photos";
+  "day_rate, minimum_stay, multi_dog_discount, holiday_upcharge, vets, packing_list, sms_confirmation, sms_reminder, sms_billing, sms_pickup_reminder, sms_pickup_soon, sms_footer, sms_request_received, sms_denied, sms_paid, sms_cancelled, sms_cancellation_fee, cancellation_policy, about_photos";
 const ADMIN_ONLY_COLUMNS = "primary_manager_phone, secondary_manager_phone, default_broadcast_message";
 const ADMIN_COLUMNS = `${PUBLIC_COLUMNS}, ${ADMIN_ONLY_COLUMNS}`;
 
@@ -95,6 +96,7 @@ function toClientShape(row: SettingsRow) {
     smsReminder: row.sms_reminder,
     smsBilling: row.sms_billing,
     smsPickupReminder: row.sms_pickup_reminder,
+    smsPickupSoon: row.sms_pickup_soon,
     smsFooter: row.sms_footer,
     smsRequestReceived: row.sms_request_received,
     smsDenied: row.sms_denied,
@@ -125,6 +127,7 @@ interface UpdatesInput {
   smsReminder?: string;
   smsBilling?: string;
   smsPickupReminder?: string;
+  smsPickupSoon?: string;
   smsFooter?: string;
   smsRequestReceived?: string;
   smsDenied?: string;
@@ -227,6 +230,9 @@ function validateUpdates(updates: UpdatesInput): string[] {
   if (updates.smsPickupReminder !== undefined && !updates.smsPickupReminder?.trim()) {
     errors.push("smsPickupReminder must not be blank");
   }
+  if (updates.smsPickupSoon !== undefined && !updates.smsPickupSoon?.trim()) {
+    errors.push("smsPickupSoon must not be blank");
+  }
   if (updates.smsFooter !== undefined && !updates.smsFooter?.trim()) {
     errors.push("smsFooter must not be blank");
   }
@@ -302,6 +308,7 @@ export async function handleRequest(req: Request): Promise<Response> {
       if (updates.smsReminder !== undefined) patch.sms_reminder = updates.smsReminder.trim();
       if (updates.smsBilling !== undefined) patch.sms_billing = updates.smsBilling.trim();
       if (updates.smsPickupReminder !== undefined) patch.sms_pickup_reminder = updates.smsPickupReminder.trim();
+      if (updates.smsPickupSoon !== undefined) patch.sms_pickup_soon = updates.smsPickupSoon.trim();
       if (updates.smsFooter !== undefined) patch.sms_footer = updates.smsFooter.trim();
       if (updates.smsRequestReceived !== undefined) patch.sms_request_received = updates.smsRequestReceived.trim();
       if (updates.smsDenied !== undefined) patch.sms_denied = updates.smsDenied.trim();

@@ -612,6 +612,7 @@ export default function App() {
           reminder: data.smsReminder ?? DEFAULT_SMS_TEMPLATES.reminder,
           billing: data.smsBilling ?? DEFAULT_SMS_TEMPLATES.billing,
           pickupReminder: data.smsPickupReminder ?? DEFAULT_SMS_TEMPLATES.pickupReminder,
+          pickupSoon: data.smsPickupSoon ?? DEFAULT_SMS_TEMPLATES.pickupSoon,
           requestReceived: data.smsRequestReceived ?? DEFAULT_SMS_TEMPLATES.requestReceived,
           denied: data.smsDenied ?? DEFAULT_SMS_TEMPLATES.denied,
           paid: data.smsPaid ?? DEFAULT_SMS_TEMPLATES.paid,

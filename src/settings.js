@@ -85,6 +85,10 @@ export const SETTINGS = {
 
   SMS_PICKUP_REMINDER: `It's been wonderful having {dogName}! We have you down for pick up at {pickupDate} {pickupTime}. Please let us know in our shared group text thread if anything has changed. Otherwise, we'll see you tomorrow at {pickupTime}. — Kim & Estee`,
 
+  // 2 hours before pickup (Nov 30, 2026) - the "shared group thread
+  // mentioned below" is the footer's group-text line.
+  SMS_PICKUP_SOON: `Hi {firstName}! {dogName}'s pickup time ({pickupTime}) is almost here. When you're en route, please text us on the shared group thread mentioned below with your ETA! 😊 — Kim & Estee`,
+
   // Sent immediately at submission now (Sept 21, 2026) - a booking is a
   // REQUEST until admin approves it; SMS_CONFIRMATION above now only
   // goes out once that happens (see App.js's approveRequest).

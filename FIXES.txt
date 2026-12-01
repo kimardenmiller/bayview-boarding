@@ -92,6 +92,18 @@ DEFERRED (revisit only if it actually blocks something)
 
 COMPLETED
 ---------
+- Nov 30, 2026 (v1.51.0): 2-hour "pickup is almost here" text, on
+  request: "Hi {firstName}! {dogName}'s pickup time ({pickupTime}) is
+  almost here. When you're en route, please text us on the shared group
+  thread mentioned below with your ETA! 😊" - the footer's group-text
+  line is the "mentioned below". Sent by send-pickup-reminders' existing
+  15-minute cron as a second pass (no new function or cron job): new
+  due_pickup_soon_reminder_stay_ids() + stays.pickup_soon_reminder_sent_at
+  + settings.sms_pickup_soon (migration 20261130010000), editable in
+  Admin > SMS Message Templates as "Pickup Almost Here (2 hrs before)".
+  Arrives 1h45m-2h before pickup (15-minute cron). The 24-hour "see you
+  tomorrow" text now stops at 2 hours out, so a stay approved/edited to
+  a pickup within 2 hours gets only the new text, not both.
 - Nov 30, 2026 (v1.50.0): Admin can cancel an approved booking -
   Suggested by Estee via Submit Idea ("How to cancel a booking from the
   admin side?" - before this only a client could, from My Stays; admin

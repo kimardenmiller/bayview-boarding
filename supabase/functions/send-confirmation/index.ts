@@ -226,6 +226,10 @@ export async function handleRequest(req: Request): Promise<Response> {
       message = `Hi ${firstName}! Thank you for visiting Bayview Boarding with ${dog_name}. Here's your billing detail:${breakdownBlock}\nTotal: $${formatDollars(final_cost)}\n\nThanks for choosing Bayview Boarding! Please leave us a review: https://g.page/r/CX9YK-LEWX_nEAI/review — Kim & Estee`;
     } else if (type === "pickup") {
       message = `It's been wonderful having ${dog_name}! We have you down for pick up at ${pickDate} ${pickTimeStr}. Please let us know in our shared group text thread if anything has changed. Otherwise, we'll see you tomorrow at ${pickTimeStr}. — Kim & Estee`;
+    } else if (type === "pickup_soon") {
+      // 2 hours before pickup (Nov 30, 2026, on request) - the "shared
+      // group thread mentioned below" is the footer's group-text line.
+      message = `Hi ${firstName}! ${dog_name}'s pickup time (${pickTimeStr}) is almost here. When you're en route, please text us on the shared group thread mentioned below with your ETA! 😊 — Kim & Estee`;
     } else if (type === "request_received") {
       // Sept 21, 2026: a submission is a request now, not an instant
       // booking - this goes out immediately at submission; the real

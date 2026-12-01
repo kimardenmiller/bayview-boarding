@@ -14,6 +14,9 @@ interface StayRow {
   check_out: string;
   pickup_time: string | null;
   pickup_reminder_sent_at: string | null;
+  // The 2-hour "pickup is almost here" text (Nov 30, 2026). Defaults to
+  // null (not yet sent) when omitted.
+  pickup_soon_reminder_sent_at?: string | null;
   // Defaults to 'approved' when omitted (see the mock's RPC filter below).
   approval_status?: string;
   owners: { name: string; phone: string };
@@ -41,13 +44,13 @@ function pickupMoment(stay: StayRow): Date {
 // through the same global fetch.
 function stubEnvironment(
   stays: StayRow[],
-  opts: { confirmationFails?: boolean; settings?: { sms_pickup_reminder: string } | null } = {},
+  opts: { confirmationFails?: boolean; settings?: { sms_pickup_reminder: string; sms_pickup_soon?: string } | null } = {},
 ) {
   const db = { stays: stays.map((s) => ({ ...s })) };
   const confirmationCalls: unknown[] = [];
   const original = globalThis.fetch;
   const settingsRow = opts.settings === undefined
-    ? { sms_pickup_reminder: "Bye {dogName}! see you {pickupDate} {pickupTime}." }
+    ? { sms_pickup_reminder: "Bye {dogName}! see you {pickupDate} {pickupTime}.", sms_pickup_soon: "Almost time for {dogName} at {pickupTime}!" }
     : opts.settings;
 
   globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
@@ -70,7 +73,22 @@ function stubEnvironment(
       const dueIds = db.stays
         .filter((s) => {
           const t = pickupMoment(s).getTime();
-          return s.pickup_reminder_sent_at === null && (s.approval_status ?? 'approved') === 'approved' && t > now.getTime() && t <= now.getTime() + 24 * 60 * 60 * 1000;
+          // Lower bound is now + 2h (Nov 30, 2026): inside 2 hours, the
+          // "almost here" text below covers it instead.
+          return s.pickup_reminder_sent_at === null && (s.approval_status ?? 'approved') === 'approved' && t > now.getTime() + 2 * 60 * 60 * 1000 && t <= now.getTime() + 24 * 60 * 60 * 1000;
+        })
+        .map((s) => s.id);
+      return new Response(JSON.stringify(dueIds), { status: 200 });
+    }
+
+    // Mirrors due_pickup_soon_reminder_stay_ids (migration
+    // 20261130010000): pickup strictly in the future, at most 2h out.
+    if (url.pathname.endsWith('/rpc/due_pickup_soon_reminder_stay_ids') && method === 'POST') {
+      const now = new Date();
+      const dueIds = db.stays
+        .filter((s) => {
+          const t = pickupMoment(s).getTime();
+          return (s.pickup_soon_reminder_sent_at ?? null) === null && (s.approval_status ?? 'approved') === 'approved' && t > now.getTime() && t <= now.getTime() + 2 * 60 * 60 * 1000;
         })
         .map((s) => s.id);
       return new Response(JSON.stringify(dueIds), { status: 200 });
@@ -338,6 +356,132 @@ Deno.test('returns sent:0 with no error when nothing is due', async () => {
     assertEquals(data.sent, 0);
     assertEquals(data.found, 0);
   } finally {
+    stub.restore();
+  }
+});
+
+// --- 2-hour "pickup is almost here" text (Nov 30, 2026, on request) ---
+
+// Pickup today at 12:30pm Pacific; the clock is set relative to it.
+function staySoon(overrides: Partial<StayRow> = {}): StayRow {
+  return {
+    id: 'stay-1', check_out: '2026-10-01', pickup_time: '12:30:00',
+    pickup_reminder_sent_at: '2026-09-30T19:30:00Z', pickup_soon_reminder_sent_at: null,
+    owners: { name: 'Kim Miller', phone: '4155550100' },
+    stay_dogs: [{ name: 'Rex' }],
+    ...overrides,
+  };
+}
+
+Deno.test('sends the "almost here" text once pickup is within 2 hours, then marks it sent', async () => {
+  const time = new FakeTime('2026-10-01T18:00:00Z'); // 11am Pacific - 1.5h before a 12:30pm pickup
+  const stub = stubEnvironment([staySoon()]);
+  try {
+    const res = await handleRequest(cronRequest());
+    assertEquals(res.status, 200);
+    const data = await res.json();
+    assertEquals(data.soon, { found: 1, sent: 1, failed: 0 });
+    assertEquals(data.sent, 0);
+    assertEquals(stub.confirmationCalls, [{
+      type: 'pickup_soon', owner_name: 'Kim Miller', owner_phone: '4155550100',
+      dog_name: 'Rex', check_out: '2026-10-01', pickup_time: '12:30:00',
+      message_template: 'Almost time for {dogName} at {pickupTime}!',
+    }]);
+    assertEquals(stub.db.stays[0].pickup_soon_reminder_sent_at !== null, true);
+  } finally {
+    time.restore();
+    stub.restore();
+  }
+});
+
+Deno.test('does not send the "almost here" text while pickup is still more than 2 hours away', async () => {
+  const time = new FakeTime('2026-10-01T17:00:00Z'); // 10am Pacific - 2.5h before pickup
+  const stub = stubEnvironment([staySoon()]);
+  try {
+    const data = await (await handleRequest(cronRequest())).json();
+    assertEquals(data.soon.sent, 0);
+    assertEquals(stub.confirmationCalls.length, 0);
+  } finally {
+    time.restore();
+    stub.restore();
+  }
+});
+
+Deno.test('does not re-send the "almost here" text once it has been recorded', async () => {
+  const time = new FakeTime('2026-10-01T18:00:00Z');
+  const stub = stubEnvironment([staySoon({ pickup_soon_reminder_sent_at: '2026-10-01T17:45:00Z' })]);
+  try {
+    const data = await (await handleRequest(cronRequest())).json();
+    assertEquals(data.soon.sent, 0);
+    assertEquals(stub.confirmationCalls.length, 0);
+  } finally {
+    time.restore();
+    stub.restore();
+  }
+});
+
+Deno.test('does not send the "almost here" text after pickup has passed, or for a stay that is not approved', async () => {
+  for (const [now, overrides] of [
+    ['2026-10-01T20:00:00Z', {}], // 1pm Pacific - pickup was 30 min ago
+    ['2026-10-01T18:00:00Z', { approval_status: 'cancelled' }],
+    ['2026-10-01T18:00:00Z', { approval_status: 'pending' }],
+  ] as [string, Partial<StayRow>][]) {
+    const time = new FakeTime(now);
+    const stub = stubEnvironment([staySoon(overrides)]);
+    try {
+      const data = await (await handleRequest(cronRequest())).json();
+      assertEquals(data.soon.sent, 0);
+      assertEquals(stub.confirmationCalls.length, 0);
+    } finally {
+      time.restore();
+      stub.restore();
+    }
+  }
+});
+
+Deno.test('a stay whose pickup is already within 2 hours gets only the "almost here" text, not "see you tomorrow" too', async () => {
+  const time = new FakeTime('2026-10-01T18:00:00Z');
+  // e.g. approved or edited at the last minute - the 24h text never went out.
+  const stub = stubEnvironment([staySoon({ pickup_reminder_sent_at: null })]);
+  try {
+    const data = await (await handleRequest(cronRequest())).json();
+    assertEquals(data.sent, 0);
+    assertEquals(data.soon.sent, 1);
+    assertEquals(stub.confirmationCalls.length, 1);
+    assertEquals((stub.confirmationCalls[0] as Record<string, unknown>).type, 'pickup_soon');
+  } finally {
+    time.restore();
+    stub.restore();
+  }
+});
+
+Deno.test('does not mark pickup_soon_reminder_sent_at if the send fails, so it can retry', async () => {
+  const time = new FakeTime('2026-10-01T18:00:00Z');
+  const stub = stubEnvironment([staySoon()], { confirmationFails: true });
+  try {
+    const data = await (await handleRequest(cronRequest())).json();
+    assertEquals(data.soon, { found: 1, sent: 0, failed: 1 });
+    assertEquals(stub.db.stays[0].pickup_soon_reminder_sent_at, null);
+  } finally {
+    time.restore();
+    stub.restore();
+  }
+});
+
+Deno.test('one run sends the 24-hour text to one stay and the 2-hour text to another', async () => {
+  const time = new FakeTime('2026-10-01T18:00:00Z');
+  const stub = stubEnvironment([
+    stayDueTomorrow({ id: 'stay-tomorrow' }, time),
+    staySoon({ id: 'stay-soon', stay_dogs: [{ name: 'Buddy' }] }),
+  ]);
+  try {
+    const data = await (await handleRequest(cronRequest())).json();
+    assertEquals(data.sent, 1);
+    assertEquals(data.soon.sent, 1);
+    const types = (stub.confirmationCalls as Record<string, unknown>[]).map((c) => `${c.type}:${c.dog_name}`).sort();
+    assertEquals(types, ['pickup:Rex', 'pickup_soon:Buddy']);
+  } finally {
+    time.restore();
     stub.restore();
   }
 });
