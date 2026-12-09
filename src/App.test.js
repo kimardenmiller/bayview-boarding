@@ -329,6 +329,15 @@ function goToBookUrl() {
   window.history.pushState({}, '', '/?book');
 }
 
+// The admin panel is tabs since Dec 9, 2026 (Stays is the default). A
+// hidden tab's controls are still in the DOM, but not reachable by role,
+// so a test working with one opens its tab first. Matches the tab's label
+// at the start, so a badge count after it doesn't matter.
+function openAdminTab(label) {
+  const escaped = label.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  fireEvent.click(screen.getByRole('tab', { name: new RegExp(`^${escaped}`) }));
+}
+
 async function loginAsAdmin(dogs = SAMPLE_DOGS, totalStays = SAMPLE_TOTAL_STAYS) {
   mockInvokeDefaults({ 'admin-data': async () => ({ data: { dogs, totalStays }, error: null }) });
   goToAdminUrl();
@@ -2118,7 +2127,7 @@ describe('Admin login', () => {
 
   test('accepts the correct password and shows Past Stays', async () => {
     await loginAsAdmin();
-    expect(screen.getByText('Past Stays')).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: 'Past Stays' })).toBeInTheDocument();
     expect(screen.getByText('Bud')).toBeInTheDocument();
     expect(screen.getByText('Choco')).toBeInTheDocument();
   });
@@ -2729,6 +2738,7 @@ async function loginAsAdminWithPhotos(aboutPhotos = SAMPLE_ABOUT_PHOTOS) {
   await userEvent.type(await screen.findByPlaceholderText('Password'), 'correct-password');
   fireEvent.click(screen.getByText('Sign In'));
   await screen.findByText('Bayview Boarding — Admin');
+  openAdminTab('Content');
 }
 
 describe('Admin — logged in — About Photos', () => {
@@ -2811,7 +2821,7 @@ describe('Admin — logged in — About Photos', () => {
     await waitFor(() => expect(supabase.functions.invoke).toHaveBeenCalledWith('about-photos', {
       body: { password: 'correct-password', action: 'delete', path: 'existing1.jpg' },
     }));
-    expect(await within(section).findAllByRole('img')).toHaveLength(1);
+    await waitFor(() => expect(within(section).getAllByRole('img')).toHaveLength(1));
     expect(within(section).queryByDisplayValue('Choco')).not.toBeInTheDocument();
   });
 
@@ -2835,21 +2845,22 @@ describe('Admin — logged in — About Photos', () => {
 });
 
 describe('Admin — logged in — Ideas & Bugs', () => {
-  test('the entry button shows the open count as a badge', async () => {
+  test('the Ideas, Bugs & Testers tab shows the open count as a badge', async () => {
     await loginAsAdminWithFeedback();
-    const entry = screen.getByText('💡 Ideas & Bugs').closest('button');
-    expect(within(entry).getByText('2')).toBeInTheDocument(); // 2 of the 3 fixtures are open
+    const entry = screen.getByRole('tab', { name: /^Ideas, Bugs & Testers/ });
+    expect(await within(entry).findByText('2')).toBeInTheDocument(); // 2 of the 3 fixtures are open
   });
 
   test('no badge when there are no open submissions', async () => {
     await loginAsAdminWithFeedback([{ id: 'fb-1', category: 'idea', message: 'x', status: 'done', created_at: '2026-09-16T12:00:00Z' }]);
-    const entry = screen.getByText('💡 Ideas & Bugs').closest('button');
+    const entry = screen.getByRole('tab', { name: /^Ideas, Bugs & Testers/ });
+    await waitFor(() => expect(supabase.functions.invoke).toHaveBeenCalledWith('feedback', expect.anything()));
     expect(within(entry).queryByText('1')).not.toBeInTheDocument();
   });
 
   test('opens the list showing every submission with its message and submitter (no category shown)', async () => {
     await loginAsAdminWithFeedback();
-    fireEvent.click(screen.getByText('💡 Ideas & Bugs'));
+    openAdminTab('Ideas, Bugs & Testers');
     expect(await screen.findByText('Ideas & Bugs', { selector: 'h2' })).toBeInTheDocument();
     expect(screen.getByText('3 submissions · 2 open')).toBeInTheDocument();
     expect(screen.getByText('Map pin looks off on Safari')).toBeInTheDocument();
@@ -2859,7 +2870,7 @@ describe('Admin — logged in — Ideas & Bugs', () => {
 
   test('moves a submission to a new status', async () => {
     await loginAsAdminWithFeedback();
-    fireEvent.click(screen.getByText('💡 Ideas & Bugs'));
+    openAdminTab('Ideas, Bugs & Testers');
     await screen.findByText('Map pin looks off on Safari');
     const card = screen.getByText('Map pin looks off on Safari').closest('.stay-card');
 
@@ -2871,7 +2882,7 @@ describe('Admin — logged in — Ideas & Bugs', () => {
 
   test('"Rejected" is also a manually-settable status, alongside Open/On List/Done', async () => {
     await loginAsAdminWithFeedback();
-    fireEvent.click(screen.getByText('💡 Ideas & Bugs'));
+    openAdminTab('Ideas, Bugs & Testers');
     await screen.findByText('Map pin looks off on Safari');
     const card = screen.getByText('Map pin looks off on Safari').closest('.stay-card');
 
@@ -2883,7 +2894,7 @@ describe('Admin — logged in — Ideas & Bugs', () => {
 
   test('"Delete" permanently removes a submission from the list', async () => {
     await loginAsAdminWithFeedback();
-    fireEvent.click(screen.getByText('💡 Ideas & Bugs'));
+    openAdminTab('Ideas, Bugs & Testers');
     await screen.findByText('Map pin looks off on Safari');
     const card = screen.getByText('Map pin looks off on Safari').closest('.stay-card');
 
@@ -2896,19 +2907,20 @@ describe('Admin — logged in — Ideas & Bugs', () => {
     expect(screen.getByText('Add a dark mode')).toBeInTheDocument();
   });
 
-  test('← Admin returns to the main admin panel', async () => {
+  test('the Stays tab returns to the stay lists', async () => {
     await loginAsAdminWithFeedback();
-    fireEvent.click(screen.getByText('💡 Ideas & Bugs'));
+    openAdminTab('Ideas, Bugs & Testers');
     await screen.findByText('Ideas & Bugs', { selector: 'h2' });
-    fireEvent.click(screen.getByText('← Admin'));
-    expect(await screen.findByText('Bayview Boarding — Admin')).toBeInTheDocument();
+    openAdminTab('Stays');
+    expect(document.querySelector('.requests-section')).toBeVisible();
+    expect(document.querySelector('.ideas-section')).not.toBeVisible();
   });
 });
 
 describe('Admin — logged in — Testers', () => {
   test('opens the tester list, showing name and phone for each', async () => {
     await loginAsAdminWithTesters();
-    fireEvent.click(screen.getByText('📢 Testers'));
+    openAdminTab('Ideas, Bugs & Testers');
     expect(await screen.findByText('Testers', { selector: 'h2' })).toBeInTheDocument();
     expect(screen.getByText('Jane Tester — 4155550100')).toBeInTheDocument();
     expect(screen.getByText('Inactive Ida — 4155550101')).toBeInTheDocument();
@@ -2916,21 +2928,24 @@ describe('Admin — logged in — Testers', () => {
 
   test('adds a tester, requiring both name and phone', async () => {
     await loginAsAdminWithTesters([]);
-    fireEvent.click(screen.getByText('📢 Testers'));
+    openAdminTab('Ideas, Bugs & Testers');
     await screen.findByText('Testers', { selector: 'h2' });
+    // Scoped: the Content tab has its own Add buttons, the Messages tab
+    // its own phone fields with the same placeholder.
+    const section = within(document.querySelector('.testers-section'));
 
-    fireEvent.click(screen.getByText('Add'));
+    fireEvent.click(section.getByText('Add'));
     expect(await screen.findByText('Name and phone are both required')).toBeInTheDocument();
 
-    await userEvent.type(screen.getByPlaceholderText('Name'), 'New Tester');
-    await userEvent.type(screen.getByPlaceholderText('(415) 555-0100'), '4155550199');
-    fireEvent.click(screen.getByText('Add'));
+    await userEvent.type(section.getByPlaceholderText('Name'), 'New Tester');
+    await userEvent.type(section.getByPlaceholderText('(415) 555-0100'), '4155550199');
+    fireEvent.click(section.getByText('Add'));
     expect(await screen.findByText('New Tester — 4155550199')).toBeInTheDocument();
   });
 
   test('removes a tester from the list', async () => {
     await loginAsAdminWithTesters();
-    fireEvent.click(screen.getByText('📢 Testers'));
+    openAdminTab('Ideas, Bugs & Testers');
     await screen.findByText('Jane Tester — 4155550100');
     const row = screen.getByText('Jane Tester — 4155550100').closest('div');
     fireEvent.click(within(row).getByText('Remove'));
@@ -2939,7 +2954,7 @@ describe('Admin — logged in — Testers', () => {
 
   test('pre-fills the saved default message (Send starts enabled), counts only active testers, and disables if cleared', async () => {
     await loginAsAdminWithTesters();
-    fireEvent.click(screen.getByText('📢 Testers'));
+    openAdminTab('Ideas, Bugs & Testers');
     await screen.findByText('Testers', { selector: 'h2' });
     // 1 of the 2 fixtures is active
     const sendBtn = screen.getByText('Send to 1 tester');
@@ -2956,7 +2971,7 @@ describe('Admin — logged in — Testers', () => {
 
   test('sends the broadcast, shows how many were reached, and resets to the saved default afterward', async () => {
     await loginAsAdminWithTesters();
-    fireEvent.click(screen.getByText('📢 Testers'));
+    openAdminTab('Ideas, Bugs & Testers');
     await screen.findByText('Testers', { selector: 'h2' });
     const box = screen.getByDisplayValue(DEFAULT_SETTINGS.defaultBroadcastMessage);
     fireEvent.change(box, { target: { value: 'Check out the new map!' } });
@@ -2973,7 +2988,7 @@ describe('Admin — logged in — Testers', () => {
 
   test('"Save as Default" persists the compose box text so it survives a fresh login, distinct from just sending', async () => {
     await loginAsAdminWithTesters();
-    fireEvent.click(screen.getByText('📢 Testers'));
+    openAdminTab('Ideas, Bugs & Testers');
     await screen.findByText('Testers', { selector: 'h2' });
     const box = screen.getByDisplayValue(DEFAULT_SETTINGS.defaultBroadcastMessage);
     fireEvent.change(box, { target: { value: 'New sandbox is live, come poke around!' } });
@@ -2989,12 +3004,11 @@ describe('Admin — logged in — Testers', () => {
     }));
   });
 
-  test('← Admin returns to the main admin panel', async () => {
+  test('the Testers section sits on the same tab as Ideas & Bugs', async () => {
     await loginAsAdminWithTesters();
-    fireEvent.click(screen.getByText('📢 Testers'));
-    await screen.findByText('Testers', { selector: 'h2' });
-    fireEvent.click(screen.getByText('← Admin'));
-    expect(await screen.findByText('Bayview Boarding — Admin')).toBeInTheDocument();
+    openAdminTab('Ideas, Bugs & Testers');
+    expect(document.querySelector('.testers-section')).toBeVisible();
+    expect(document.querySelector('.ideas-section')).toBeVisible();
   });
 });
 
@@ -3244,9 +3258,50 @@ describe('Admin — logged in', () => {
     expect(screen.queryByRole('heading', { name: 'Kim' })).not.toBeInTheDocument();
   });
 
-  test('"Site Settings" header separates the lookup sections from the settings sections below', async () => {
+  test('the panel is split into tabs (Dec 9, 2026), Stays open by default, each section in its own tab', async () => {
     await loginAsAdmin();
-    expect(screen.getByText('Site Settings')).toBeInTheDocument();
+    const tabs = screen.getAllByRole('tab').filter(t => t.closest('.admin-tabs')).map(t => t.textContent);
+    expect(tabs).toEqual(['Stays', 'Pricing', 'Content', 'Messages', 'Ideas, Bugs & Testers']);
+    expect(screen.getByRole('tab', { name: 'Stays' })).toHaveAttribute('aria-selected', 'true');
+    const panelOf = (selector) => document.querySelector(selector).closest('[role="tabpanel"][id^="admin-panel-"]').id;
+    expect(panelOf('.calendar-backfill')).toBe('admin-panel-stays');
+    expect(panelOf('.requests-section')).toBe('admin-panel-stays');
+    expect(panelOf('.past-stays-section')).toBe('admin-panel-stays');
+    expect(panelOf('.day-rate-editor')).toBe('admin-panel-pricing');
+    expect(panelOf('.cancellation-policy-editor')).toBe('admin-panel-pricing');
+    expect(panelOf('.vet-editor')).toBe('admin-panel-content');
+    expect(panelOf('.packing-editor')).toBe('admin-panel-content');
+    expect(panelOf('.about-photos-editor')).toBe('admin-panel-content');
+    expect(panelOf('.sms-editor')).toBe('admin-panel-messages');
+    expect(panelOf('.manager-phones-editor')).toBe('admin-panel-messages');
+    expect(panelOf('.ideas-section')).toBe('admin-panel-ideas');
+    expect(panelOf('.testers-section')).toBe('admin-panel-ideas');
+    // Only the open tab shows.
+    expect(document.getElementById('admin-panel-pricing')).not.toBeVisible();
+    openAdminTab('Pricing');
+    expect(document.getElementById('admin-panel-pricing')).toBeVisible();
+    expect(document.getElementById('admin-panel-stays')).not.toBeVisible();
+  });
+
+  test('the Stays tab lists each stay section as its own sub-tab, Requests first', async () => {
+    await loginAsAdmin();
+    const stays = within(document.getElementById('admin-panel-stays'));
+    expect(stays.getAllByRole('tab').map(t => t.textContent)).toEqual(['Requests', 'Unbilled', 'Awaiting Payment', 'Past Stays']);
+    expect(document.querySelector('.requests-section')).toBeVisible();
+    expect(document.querySelector('.past-stays-section')).not.toBeVisible();
+    fireEvent.click(stays.getByRole('tab', { name: 'Past Stays' }));
+    expect(document.querySelector('.past-stays-section')).toBeVisible();
+    expect(document.querySelector('.requests-section')).not.toBeVisible();
+  });
+
+  test('an unsaved edit survives switching tabs', async () => {
+    await loginAsAdmin();
+    openAdminTab('Pricing');
+    const dayRateEditor = within(document.querySelector('.day-rate-editor'));
+    fireEvent.change(dayRateEditor.getByRole('spinbutton'), { target: { value: '123' } });
+    openAdminTab('Stays');
+    openAdminTab('Pricing');
+    expect(dayRateEditor.getByRole('spinbutton')).toHaveValue(123);
   });
 
   test('Past Stays: an owner with 2 dogs on a shared billed stay gets one owner row and one combined-name stay card', async () => {
@@ -3312,6 +3367,7 @@ describe('Admin — logged in', () => {
 
   test('updates and displays the day rate after Save', async () => {
     await loginAsAdmin();
+    openAdminTab('Pricing');
     // Scoped to its own section (not just the first number input/"Save"
     // button on the page) since other sections - including the Unbilled
     // Stays list - have their own number inputs and Save-like buttons.
@@ -3323,6 +3379,7 @@ describe('Admin — logged in', () => {
 
   test('updates the minimum stay, in days (Sept 24, 2026)', async () => {
     await loginAsAdmin();
+    openAdminTab('Pricing');
     const minStayEditor = within(document.querySelector('.minimum-stay-editor'));
     fireEvent.change(minStayEditor.getByRole('spinbutton'), { target: { value: '2' } });
     fireEvent.click(minStayEditor.getByText('Save'));
@@ -3331,6 +3388,7 @@ describe('Admin — logged in', () => {
 
   test('updates the 2nd+ dog discount %', async () => {
     await loginAsAdmin();
+    openAdminTab('Pricing');
     const discountEditor = within(document.querySelector('.discount-editor'));
     fireEvent.change(discountEditor.getByRole('spinbutton'), { target: { value: '15' } });
     fireEvent.click(discountEditor.getByText('Save'));
@@ -3339,6 +3397,7 @@ describe('Admin — logged in', () => {
 
   test('updates the holiday upcharge %', async () => {
     await loginAsAdmin();
+    openAdminTab('Pricing');
     const holidayEditor = within(document.querySelector('.holiday-editor'));
     fireEvent.change(holidayEditor.getByRole('spinbutton'), { target: { value: '25' } });
     fireEvent.click(holidayEditor.getByText('Save'));
@@ -3358,6 +3417,7 @@ describe('Admin — logged in', () => {
     await userEvent.type(await screen.findByPlaceholderText('Password'), 'correct-password');
     fireEvent.click(screen.getByText('Sign In'));
     await screen.findByText('Bayview Boarding — Admin');
+    openAdminTab('Pricing');
 
     const dayRateEditor = within(document.querySelector('.day-rate-editor'));
     fireEvent.change(dayRateEditor.getByRole('spinbutton'), { target: { value: '-5' } });

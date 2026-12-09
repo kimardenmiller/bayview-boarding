@@ -26,6 +26,14 @@
 .dog-count-row .btn-secondary { padding: 4px 10px; font-size: 0.78rem; }
 .dog-needs-updating { color: #C0392B; font-size: 0.76rem; font-weight: 600; }
 .admin-section-header { font-size: 0.95rem; font-weight: 600; color: #2C3E50; margin: 4px 0 12px; padding-top: 8px; border-top: 1px solid #EAE3D6; }
+/* Admin tabs (Dec 9, 2026) - one row that scrolls sideways on a phone rather than wrapping. */
+.admin-tabs, .admin-subtabs { display: flex; gap: 6px; overflow-x: auto; -webkit-overflow-scrolling: touch; scrollbar-width: none; margin-bottom: 16px; }
+.admin-tabs::-webkit-scrollbar, .admin-subtabs::-webkit-scrollbar { display: none; }
+.admin-tabs { border-bottom: 1.5px solid #EAE3D6; }
+.admin-tab { flex-shrink: 0; white-space: nowrap; display: inline-flex; align-items: center; background: none; border: none; border-bottom: 3px solid transparent; margin-bottom: -1.5px; padding: 8px 12px; font-size: 0.88rem; font-weight: 500; color: #6B7A8A; cursor: pointer; }
+.admin-tab.active { color: #2C3E50; border-bottom-color: #7D9B76; }
+.admin-subtab { flex-shrink: 0; white-space: nowrap; display: inline-flex; align-items: center; background: #fff; border: 1.5px solid #D5D9DE; border-radius: 16px; padding: 5px 12px; font-size: 0.8rem; color: #2C3E50; cursor: pointer; }
+.admin-subtab.active { background: #2C3E50; border-color: #2C3E50; color: #fff; }
 
 .link-blue, .link-blue:visited { color: #0000EE; }
 /* A brighter sky-blue rather than classic #0000EE here specifically - the

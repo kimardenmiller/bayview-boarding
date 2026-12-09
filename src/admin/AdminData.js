@@ -39,13 +39,68 @@ export function AdminDataProvider({
   }
 
   const stayActions = useStayActions({ api, applyDogs, settings });
+  const settingsSaver = useSettingsSaver({ api, settings });
 
   const value = {
     pw, api, dogs, totalStays, applyDogs, lists, settings,
     feedback, setFeedback, testers, setTesters, adminSettings,
-    ...stayActions,
+    ...stayActions, ...settingsSaver,
   };
   return <AdminDataContext.Provider value={value}>{children}</AdminDataContext.Provider>;
+}
+
+// ── Saving site settings ───────────────────────────────────────────────
+// One save path for every settings tab (Pricing, Content, Messages, and
+// the Testers broadcast default). Saves through the settings function,
+// then updates App's live settings so the change takes effect at once.
+// Each tab then resets its own edit fields from the saved row.
+function useSettingsSaver({ api, settings }) {
+  const [savingSettings, setSavingSettings] = useState(false);
+
+  // Returns { data, error }: data is the saved row, error a message to
+  // show in the tab that saved.
+  async function saveSettings(updates) {
+    setSavingSettings(true);
+    const { data, error } = await api.settings(updates);
+    setSavingSettings(false);
+    if (error) return { data: null, error: data?.error || 'Failed to save. Please try again.' };
+    settings.setRate(data.dayRate);
+    settings.setMinimumStay(data.minimumStay);
+    settings.setMultiDogDiscount(data.multiDogDiscount);
+    settings.setHolidayUpcharge(data.holidayUpcharge);
+    settings.setVets(data.vets);
+    if (data.packingList) settings.setPackingList(data.packingList);
+    // An empty photo list is valid, so check what was actually sent.
+    if (updates.aboutPhotos !== undefined && Array.isArray(data.aboutPhotos)) settings.setAboutPhotos(data.aboutPhotos);
+    if (data.cancellationPolicy) settings.setCancellationPolicy(data.cancellationPolicy);
+    const templates = smsTemplatesFrom(data, settings.smsTemplates);
+    if (templates) settings.setSmsTemplates(templates);
+    if (data.smsFooter) settings.setSmsFooter(data.smsFooter);
+    return { data, error: null };
+  }
+
+  return { saveSettings, savingSettings };
+}
+
+// The settings row's sms* columns as App's smsTemplates object, keeping
+// the current value for any the row doesn't include. Null when the row
+// has no templates at all.
+export function smsTemplatesFrom(data, current) {
+  if (!(data.smsConfirmation || data.smsReminder || data.smsBilling || data.smsPickupReminder || data.smsRequestReceived || data.smsDenied || data.smsPaid)) {
+    return null;
+  }
+  return {
+    confirmation: data.smsConfirmation ?? current.confirmation,
+    reminder: data.smsReminder ?? current.reminder,
+    billing: data.smsBilling ?? current.billing,
+    pickupReminder: data.smsPickupReminder ?? current.pickupReminder,
+    pickupSoon: data.smsPickupSoon ?? current.pickupSoon,
+    requestReceived: data.smsRequestReceived ?? current.requestReceived,
+    denied: data.smsDenied ?? current.denied,
+    paid: data.smsPaid ?? current.paid,
+    cancelled: data.smsCancelled ?? current.cancelled,
+    cancellationFee: data.smsCancellationFee ?? current.cancellationFee,
+  };
 }
 
 // ── Stay card state and actions ─────────────────────────────────────────
