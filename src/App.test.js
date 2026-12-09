@@ -2578,7 +2578,7 @@ describe('Admin — logged in — Unbilled Stays', () => {
 
     fireEvent.click(within(card).getByText('Save'));
     await waitFor(() => expect(within(card).queryByText('Save')).not.toBeInTheDocument());
-    expect(within(card).getByText('Edit')).toBeInTheDocument();
+    expect(await within(card).findByText('Edit')).toBeInTheDocument();
   });
 
   test('Cancel on an approved stay discards the edit without saving', async () => {

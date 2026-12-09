@@ -1,0 +1,325 @@
+import { createContext, useContext, useMemo, useState } from 'react';
+import { calcCostBreakdown, formatCostBreakdownText, formatMoney, policyCancellationFee } from '../calc';
+import { makeAdminApi } from './api';
+import { buildStayLists } from './stayLists';
+
+// The admin panel's shared data (Dec 9, 2026 - tabbed redesign). Every
+// tab reads the same stay tree, lists, API helper and site settings from
+// here instead of one 2,000-line component holding everything.
+//
+// The stay card's own state and actions (edit fields, Send Billing Text,
+// Mark Paid, Approve/Deny, Cancel Stay...) live here too, not in a tab,
+// so the same card works in the Stays tab and on a client's page.
+//
+// `settings` is App's live site settings plus their setters (the props
+// AdminView receives), passed straight through. `adminSettings` is the
+// admin-only settings read made at sign-in (null until it arrives);
+// feedback/testers are the Ideas & Bugs and Testers lists, also fetched
+// at sign-in.
+
+const AdminDataContext = createContext(null);
+
+export function useAdminData() {
+  return useContext(AdminDataContext);
+}
+
+export function AdminDataProvider({
+  pw, initialDogs, initialTotalStays, settings,
+  feedback, setFeedback, testers, setTesters, adminSettings, children,
+}) {
+  const [dogs, setDogs] = useState(initialDogs);
+  const [totalStays, setTotalStays] = useState(initialTotalStays);
+  const api = useMemo(() => makeAdminApi(pw), [pw]);
+  const lists = useMemo(() => buildStayLists(dogs), [dogs]);
+
+  // Every admin-data write answers with the fresh {dogs, totalStays}.
+  function applyDogs(data) {
+    setDogs(data.dogs);
+    setTotalStays(data.totalStays);
+  }
+
+  const stayActions = useStayActions({ api, applyDogs, settings });
+
+  const value = {
+    pw, api, dogs, totalStays, applyDogs, lists, settings,
+    feedback, setFeedback, testers, setTesters, adminSettings,
+    ...stayActions,
+  };
+  return <AdminDataContext.Provider value={value}>{children}</AdminDataContext.Provider>;
+}
+
+// ── Stay card state and actions ─────────────────────────────────────────
+// Every client-facing action sends its text FIRST, then persists: a stay
+// is only marked approved/denied/billed/paid/cancelled once the client
+// has actually been texted. If the text fails, nothing is saved.
+function useStayActions({ api, applyDogs, settings }) {
+  const { rate, minimumStay, multiDogDiscount, holidayUpcharge, smsTemplates, cancellationPolicy } = settings;
+
+  // Per-stay local edits, keyed by stay id, only saved by Save/Send.
+  const [billingEdits, setBillingEdits] = useState({});
+  const [billingSendStatus, setBillingSendStatus] = useState({});
+  const [sendingBillId, setSendingBillId] = useState(null);
+  const [sendingRequestId, setSendingRequestId] = useState(null);
+  const [requestActionStatus, setRequestActionStatus] = useState({});
+  const [denyReasonDrafts, setDenyReasonDrafts] = useState({});
+  const [savingStayEditId, setSavingStayEditId] = useState(null);
+  const [markingPaidId, setMarkingPaidId] = useState(null);
+  const [paidStatus, setPaidStatus] = useState({});
+  const [cancelingStayId, setCancelingStayId] = useState(null);
+  const [cancelFeeDrafts, setCancelFeeDrafts] = useState({});
+  const [cancelSendingId, setCancelSendingId] = useState(null);
+  const [cancelStatus, setCancelStatus] = useState({});
+  // One card open at a time, one editor, one waiver.
+  const [expandedStayId, setExpandedStayId] = useState(null);
+  const [editingStayId, setEditingStayId] = useState(null);
+  const [expandedWaiver, setExpandedWaiver] = useState(null);
+
+  const setStatus = (setter, id, msg) => setter(prev => ({ ...prev, [id]: msg }));
+
+  // Falls back to the stay's stored value until admin touches that field.
+  function billingFieldFor(stay, field, fallback) {
+    return billingEdits[stay.id]?.[field] ?? fallback;
+  }
+
+  function updateBillingField(stayId, field, value) {
+    setBillingEdits(prev => ({ ...prev, [stayId]: { ...prev[stayId], [field]: value } }));
+  }
+
+  // Throws away a stay's unsaved edits and closes its editor.
+  function cancelStayEdits(stayId) {
+    setBillingEdits(prev => {
+      const { [stayId]: _discarded, ...rest } = prev;
+      return rest;
+    });
+    setStatus(setRequestActionStatus, stayId, null);
+    setEditingStayId(null);
+  }
+
+  function editedFields(stay) {
+    return {
+      checkIn: billingFieldFor(stay, 'checkIn', stay.check_in),
+      checkOut: billingFieldFor(stay, 'checkOut', stay.check_out),
+      dropTime: billingFieldFor(stay, 'dropTime', stay.drop_time ? stay.drop_time.slice(0, 5) : ''),
+      pickupTime: billingFieldFor(stay, 'pickupTime', stay.pickup_time ? stay.pickup_time.slice(0, 5) : ''),
+      finalCostRaw: billingFieldFor(stay, 'finalCost', stay.estimated_cost != null ? String(stay.estimated_cost) : ''),
+    };
+  }
+
+  // The full line-item math for the (possibly edited) stay, using its
+  // per-stay Daily Rate/Holiday % fields, defaulting to the site settings.
+  function costBreakdownFor(stay) {
+    const { checkIn, checkOut, dropTime, pickupTime } = editedFields(stay);
+    const dayRate = Number(billingFieldFor(stay, 'dayRate', String(rate)));
+    const holidayPct = Number(billingFieldFor(stay, 'holidayUpchargePct', String(holidayUpcharge * 100)));
+    const numberOfDogs = stay.number_of_dogs || (stay.dogNames ? stay.dogNames.length : 1);
+    return calcCostBreakdown(checkIn, checkOut, dropTime, pickupTime, dayRate, numberOfDogs, multiDogDiscount, holidayPct / 100, minimumStay);
+  }
+
+  function recalculateBilling(stay) {
+    const breakdown = costBreakdownFor(stay);
+    updateBillingField(stay.id, 'finalCost', breakdown ? breakdown.total.toFixed(2) : '');
+  }
+
+  // Send Billing Text: text first, then billStay saves any corrections
+  // and stamps billed_at.
+  async function sendBill(stay) {
+    const { checkIn, checkOut, dropTime, pickupTime, finalCostRaw } = editedFields(stay);
+    const finalCost = Number(finalCostRaw);
+    if (!finalCost || finalCost <= 0) {
+      setStatus(setBillingSendStatus, stay.id, 'Enter a valid amount first');
+      return;
+    }
+    setSendingBillId(stay.id);
+    setStatus(setBillingSendStatus, stay.id, null);
+    const billingBreakdown = formatCostBreakdownText(costBreakdownFor(stay), multiDogDiscount);
+    const sms = await api.text({
+      type: 'billing', owner_name: stay.ownerName, owner_phone: stay.ownerPhone,
+      dog_name: stay.dogNames.join(' & '), final_cost: finalCost, message_template: smsTemplates.billing,
+      billing_breakdown: billingBreakdown,
+    });
+    if (sms.error) {
+      setSendingBillId(null);
+      setStatus(setBillingSendStatus, stay.id, 'Failed to send. Please try again.');
+      return;
+    }
+    const { data, error } = await api.admin('billStay', {
+      stayId: stay.id, checkIn, checkOut, dropTime: dropTime || null, pickupTime: pickupTime || null, estimatedCost: finalCost,
+    });
+    setSendingBillId(null);
+    if (error) {
+      setStatus(setBillingSendStatus, stay.id, 'Sent, but failed to save - it may show as unbilled again.');
+      return;
+    }
+    applyDogs(data);
+  }
+
+  // A cancelled stay that owes a fee: its own fee text, then
+  // billCancellationFee stamps billed_at.
+  async function sendCancellationFee(stay) {
+    setSendingBillId(stay.id);
+    setStatus(setBillingSendStatus, stay.id, null);
+    const fee = Number(stay.cancellation_fee);
+    const pct = stay.estimated_cost ? Math.round((fee / Number(stay.estimated_cost)) * 100) : null;
+    const sms = await api.text({
+      type: 'cancellation_fee', owner_name: stay.ownerName, owner_phone: stay.ownerPhone,
+      dog_name: stay.dogNames.join(' & '), check_in: stay.check_in, check_out: stay.check_out,
+      final_cost: fee, message_template: smsTemplates.cancellationFee,
+      billing_breakdown: pct !== null
+        ? `Cancellation fee: ${pct}% of your $${formatMoney(stay.estimated_cost)} estimate = $${formatMoney(fee)}`
+        : `Cancellation fee: $${formatMoney(fee)}`,
+    });
+    if (sms.error) {
+      setSendingBillId(null);
+      setStatus(setBillingSendStatus, stay.id, 'Failed to send. Please try again.');
+      return;
+    }
+    const { data, error } = await api.admin('billCancellationFee', { stayId: stay.id });
+    setSendingBillId(null);
+    if (error) {
+      setStatus(setBillingSendStatus, stay.id, 'Sent, but failed to save - it may show as unbilled again.');
+      return;
+    }
+    applyDogs(data);
+  }
+
+  // No text - waiving is a personal call, Kim or Estee tells the client.
+  async function waiveCancellationFee(stay) {
+    setSendingBillId(stay.id);
+    setStatus(setBillingSendStatus, stay.id, null);
+    const { data, error } = await api.admin('waiveCancellationFee', { stayId: stay.id });
+    setSendingBillId(null);
+    if (error) {
+      setStatus(setBillingSendStatus, stay.id, 'Failed to waive. Please try again.');
+      return;
+    }
+    applyDogs(data);
+  }
+
+  function openCancelBox(stay) {
+    const { fee } = policyCancellationFee(cancellationPolicy, stay.check_in, stay.drop_time, stay.estimated_cost);
+    setCancelFeeDrafts(prev => ({ ...prev, [stay.id]: String(fee) }));
+    setStatus(setCancelStatus, stay.id, null);
+    setCancelingStayId(stay.id);
+  }
+
+  async function cancelStayAsAdmin(stay) {
+    const fee = Number(cancelFeeDrafts[stay.id]);
+    setCancelSendingId(stay.id);
+    setStatus(setCancelStatus, stay.id, null);
+    const sms = await api.text({
+      type: 'cancelled', owner_name: stay.ownerName, owner_phone: stay.ownerPhone,
+      dog_name: stay.dogNames.join(' & '), check_in: stay.check_in, check_out: stay.check_out,
+      cancellation_fee: fee, message_template: smsTemplates.cancelled,
+    });
+    if (sms.error) {
+      setCancelSendingId(null);
+      setStatus(setCancelStatus, stay.id, 'Failed to send. Please try again.');
+      return;
+    }
+    const { data, error } = await api.admin('cancelStay', { stayId: stay.id, cancellationFee: fee });
+    setCancelSendingId(null);
+    if (error) {
+      setStatus(setCancelStatus, stay.id, 'Texted, but failed to save the cancellation - it may still show as booked.');
+      return;
+    }
+    setCancelingStayId(null);
+    applyDogs(data);
+  }
+
+  // Save (no text): editStay corrects dates/times/cost and re-syncs the
+  // calendar, never touching approval_status or billed_at.
+  async function saveStayEdits(stay) {
+    const { checkIn, checkOut, dropTime, pickupTime, finalCostRaw } = editedFields(stay);
+    setSavingStayEditId(stay.id);
+    setStatus(setRequestActionStatus, stay.id, null);
+    const { data, error } = await api.admin('editStay', {
+      stayId: stay.id, checkIn, checkOut, dropTime: dropTime || null, pickupTime: pickupTime || null,
+      estimatedCost: finalCostRaw ? Number(finalCostRaw) : null,
+    });
+    setSavingStayEditId(null);
+    if (error) {
+      setStatus(setRequestActionStatus, stay.id, 'Failed to save. Please try again.');
+      return;
+    }
+    applyDogs(data);
+    setEditingStayId(null);
+  }
+
+  async function approveRequest(stay) {
+    setSendingRequestId(stay.id);
+    setStatus(setRequestActionStatus, stay.id, null);
+    const sms = await api.text({
+      type: 'confirmation', owner_name: stay.ownerName, owner_phone: stay.ownerPhone,
+      dog_name: stay.dogNames.join(' & '), check_in: stay.check_in, check_out: stay.check_out,
+      drop_time: stay.drop_time, pickup_time: stay.pickup_time, estimated_cost: stay.estimated_cost,
+      message_template: smsTemplates.confirmation,
+    });
+    if (sms.error) {
+      setSendingRequestId(null);
+      setStatus(setRequestActionStatus, stay.id, 'Failed to send. Please try again.');
+      return;
+    }
+    const { data, error } = await api.admin('approveStay', { stayId: stay.id });
+    setSendingRequestId(null);
+    if (error) {
+      setStatus(setRequestActionStatus, stay.id, 'Sent, but failed to save - it may show as pending again.');
+      return;
+    }
+    applyDogs(data);
+  }
+
+  async function denyRequest(stay) {
+    const reason = (denyReasonDrafts[stay.id] || '').trim();
+    setSendingRequestId(stay.id);
+    setStatus(setRequestActionStatus, stay.id, null);
+    const sms = await api.text({
+      type: 'denied', owner_name: stay.ownerName, owner_phone: stay.ownerPhone,
+      dog_name: stay.dogNames.join(' & '), check_in: stay.check_in, check_out: stay.check_out,
+      message_template: smsTemplates.denied, denial_reason: reason || null,
+    });
+    if (sms.error) {
+      setSendingRequestId(null);
+      setStatus(setRequestActionStatus, stay.id, 'Failed to send. Please try again.');
+      return;
+    }
+    const { data, error } = await api.admin('denyStay', { stayId: stay.id, denialReason: reason || null });
+    setSendingRequestId(null);
+    if (error) {
+      setStatus(setRequestActionStatus, stay.id, 'Sent, but failed to save - it may show as pending again.');
+      return;
+    }
+    applyDogs(data);
+  }
+
+  // Thank-you/review text first, then markPaid stamps paid_at.
+  async function markPaid(stay) {
+    setMarkingPaidId(stay.id);
+    setStatus(setPaidStatus, stay.id, null);
+    const sms = await api.text({
+      type: 'paid', owner_name: stay.ownerName, owner_phone: stay.ownerPhone,
+      dog_name: stay.dogNames.join(' & '), message_template: smsTemplates.paid,
+    });
+    if (sms.error) {
+      setMarkingPaidId(null);
+      setStatus(setPaidStatus, stay.id, 'Failed to send. Please try again.');
+      return;
+    }
+    const { data, error } = await api.admin('markPaid', { stayId: stay.id });
+    setMarkingPaidId(null);
+    if (error) {
+      setStatus(setPaidStatus, stay.id, 'Sent, but failed to save - it may show as unpaid again.');
+      return;
+    }
+    applyDogs(data);
+  }
+
+  return {
+    billingEdits, billingSendStatus, sendingBillId, sendingRequestId, requestActionStatus,
+    denyReasonDrafts, setDenyReasonDrafts, savingStayEditId, markingPaidId, paidStatus,
+    cancelingStayId, setCancelingStayId, cancelFeeDrafts, setCancelFeeDrafts, cancelSendingId, cancelStatus,
+    expandedStayId, setExpandedStayId, editingStayId, setEditingStayId, expandedWaiver, setExpandedWaiver,
+    billingFieldFor, updateBillingField, cancelStayEdits, costBreakdownFor, recalculateBilling,
+    sendBill, sendCancellationFee, waiveCancellationFee, openCancelBox, cancelStayAsAdmin,
+    saveStayEdits, approveRequest, denyRequest, markPaid,
+  };
+}

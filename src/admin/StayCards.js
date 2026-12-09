@@ -1,0 +1,409 @@
+import { formatDate, calcAge, formatMoney, policyCancellationFee } from '../calc';
+import CostBreakdown from '../CostBreakdown';
+import Field from '../Field';
+import { useAdminData } from './AdminData';
+import { cancellationFeeOwed } from './stayLists';
+
+// The admin stay cards (Dec 9, 2026 - moved out of AdminPanel.js for the
+// tabbed redesign, markup unchanged). Both read their state and actions
+// from the AdminData provider, so the same card works in any tab.
+//   RequestCard - a pending request: details + Edit/Approve/Deny.
+//   StayCard    - every other list: details + Edit/Save, Send Billing
+//                 Text, Mark Paid, Cancel Stay, cancellation-fee buttons.
+
+const smallBtn = { padding: '4px 10px', fontSize: '0.78rem' };
+
+function photoEntriesFor(s) {
+  return s.perDog.flatMap(pd => (pd.photoUrls || []).map((url, pi) => ({ name: pd.name, photoUrl: url, photoIndex: pi + 1 })));
+}
+
+function PhotoRow({ stay }) {
+  const photoEntries = photoEntriesFor(stay);
+  if (photoEntries.length === 0) return null;
+  return (
+    <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 6, marginBottom: 6 }}>
+      {photoEntries.map((p, i) => (
+        <img key={i} src={p.photoUrl} alt={`${p.name}'s photo ${p.photoIndex}`} className="dog-photo-thumb" />
+      ))}
+    </div>
+  );
+}
+
+function WaiverToggle({ stay }) {
+  const { expandedWaiver, setExpandedWaiver } = useAdminData();
+  if (!Array.isArray(stay.waiver_snapshot) || stay.waiver_snapshot.length === 0) return null;
+  return (
+    <div style={{ marginTop: 6 }}>
+      <button
+        className="back-btn"
+        style={{ fontSize: '0.78rem' }}
+        onClick={() => setExpandedWaiver(w => (w === stay.id ? null : stay.id))}
+      >
+        {expandedWaiver === stay.id ? 'Hide waiver as signed' : 'View waiver as signed'}
+      </button>
+      {expandedWaiver === stay.id && (
+        <div className="waiver-scroll" style={{ marginTop: 8, maxHeight: 260 }}>
+          {stay.waiver_snapshot.map((section, si) => (
+            <div className="waiver-section" key={si}>
+              <div className="waiver-section-title">{section.title}</div>
+              <p>{section.body}</p>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+// Dates/times (+ Daily Rate/Holiday % on approved stays) and the
+// editable final cost, shared by both cards' Edit mode.
+function EditFields({ stay, showRates, breakdown }) {
+  const { billingFieldFor, updateBillingField, recalculateBilling, settings } = useAdminData();
+  const s = stay;
+  return (
+    <>
+      <div className="field-row" style={{ marginTop: 8 }}>
+        <Field label="Check-in">
+          <input type="date" value={billingFieldFor(s, 'checkIn', s.check_in)} onChange={e => updateBillingField(s.id, 'checkIn', e.target.value)} />
+        </Field>
+        <Field label="Check-out">
+          <input type="date" value={billingFieldFor(s, 'checkOut', s.check_out)} onChange={e => updateBillingField(s.id, 'checkOut', e.target.value)} />
+        </Field>
+      </div>
+      <div className="field-row">
+        <Field label="Drop-off time">
+          <input type="time" value={billingFieldFor(s, 'dropTime', s.drop_time ? s.drop_time.slice(0, 5) : '')} onChange={e => updateBillingField(s.id, 'dropTime', e.target.value)} />
+        </Field>
+        <Field label="Pickup time">
+          <input type="time" value={billingFieldFor(s, 'pickupTime', s.pickup_time ? s.pickup_time.slice(0, 5) : '')} onChange={e => updateBillingField(s.id, 'pickupTime', e.target.value)} />
+        </Field>
+      </div>
+      {showRates && (
+        <div className="field-row">
+          <Field label="Daily Rate">
+            <input type="number" value={billingFieldFor(s, 'dayRate', String(settings.rate))} onChange={e => updateBillingField(s.id, 'dayRate', e.target.value)} />
+          </Field>
+          <Field label="Holiday Upcharge %">
+            <input type="number" value={billingFieldFor(s, 'holidayUpchargePct', String(settings.holidayUpcharge * 100))} onChange={e => updateBillingField(s.id, 'holidayUpchargePct', e.target.value)} />
+          </Field>
+        </div>
+      )}
+      <CostBreakdown breakdown={breakdown} multiDogDiscount={settings.multiDogDiscount} />
+      <div style={{ display: 'flex', gap: 8, alignItems: 'center', marginTop: 8, flexWrap: 'wrap' }}>
+        <span style={{ fontSize: '0.85rem' }}>$</span>
+        <input
+          type="number"
+          value={billingFieldFor(s, 'finalCost', s.estimated_cost != null ? String(s.estimated_cost) : '')}
+          onChange={e => updateBillingField(s.id, 'finalCost', e.target.value)}
+          style={{ width: 80, padding: '6px 10px', border: '1.5px solid #D5D9DE', borderRadius: 6, fontSize: '0.85rem' }}
+        />
+        <button className="btn-secondary" style={smallBtn} onClick={() => recalculateBilling(s)}>Recalculate</button>
+      </div>
+    </>
+  );
+}
+
+function StatusText({ text }) {
+  if (!text) return null;
+  return <span className="field-error" style={{ fontSize: '0.78rem' }}>{text}</span>;
+}
+
+export function RequestCard({ stay: s }) {
+  const {
+    expandedStayId, setExpandedStayId, editingStayId, setEditingStayId, lists,
+    denyReasonDrafts, setDenyReasonDrafts, sendingRequestId, requestActionStatus,
+    approveRequest, denyRequest, saveStayEdits, savingStayEditId, cancelStayEdits, costBreakdownFor,
+  } = useAdminData();
+  const { stayById } = lists;
+  const isExpanded = expandedStayId === s.id;
+  const isEditingRequest = editingStayId === s.id;
+  return (
+    <div className="stay-card">
+      <div
+        className="stay-dates"
+        style={{ cursor: 'pointer', justifyContent: 'space-between' }}
+        onClick={() => setExpandedStayId(isExpanded ? null : s.id)}
+      >
+        <span>{s.dogNames.join(' & ')} — {s.ownerName}</span>
+        <button className="btn-secondary" style={{ ...smallBtn, flexShrink: 0 }}>
+          {isExpanded ? 'Hide' : 'View'}
+        </button>
+      </div>
+      <div className="stay-meta">{formatDate(s.check_in)} – {formatDate(s.check_out)}</div>
+      {s.replaces_stay_id && (
+        <div className="stay-meta" style={{ color: '#B7791F' }}>
+          Date change for their {stayById.has(s.replaces_stay_id)
+            ? `${formatDate(stayById.get(s.replaces_stay_id).check_in)} – ${formatDate(stayById.get(s.replaces_stay_id).check_out)}`
+            : 'earlier'} stay - approving cancels that one (no fee)
+        </div>
+      )}
+      {isExpanded && (
+        <div style={{ marginTop: 8 }}>
+          <div className="stay-meta">{s.ownerPhone}</div>
+          <PhotoRow stay={s} />
+          {!isEditingRequest ? (
+            <>
+              <div className="stay-meta">
+                Drop-off: {s.drop_time ? s.drop_time.slice(0, 5) : '—'} · Pickup: {s.pickup_time ? s.pickup_time.slice(0, 5) : '—'}
+              </div>
+              <div className="stay-meta">
+                Estimated cost: {s.estimated_cost != null ? `$${formatMoney(s.estimated_cost)}` : '—'}
+              </div>
+              {s.perDog.map((pd, i) => (
+                <div key={i}>
+                  {pd.breed && (
+                    <div className="stay-meta">
+                      {s.perDog.length > 1 ? `${pd.name} — ` : ''}{pd.breed}
+                      {pd.dob && ` · DOB: ${formatDate(pd.dob)} · Age: ${calcAge(pd.dob)}`}
+                    </div>
+                  )}
+                  {pd.aggression_history === 'yes' && <div className="stay-flag">⚠ {s.perDog.length > 1 ? `${pd.name}: ` : ''}Aggression noted: {pd.aggression_detail}</div>}
+                  {pd.health_concerns === 'yes' && <div className="stay-flag">⚕ {s.perDog.length > 1 ? `${pd.name}: ` : ''}Health note: {pd.health_detail}</div>}
+                </div>
+              ))}
+              {s.notes && <div className="stay-notes">"{s.notes}"</div>}
+              <WaiverToggle stay={s} />
+              <div style={{ marginTop: 8 }}>
+                <input
+                  placeholder="Reason for declining (optional, included in the text if you deny)"
+                  value={denyReasonDrafts[s.id] || ''}
+                  onChange={e => setDenyReasonDrafts(prev => ({ ...prev, [s.id]: e.target.value }))}
+                  style={{ width: '100%', padding: '6px 10px', border: '1.5px solid #D5D9DE', borderRadius: 6, fontSize: '0.85rem' }}
+                />
+              </div>
+              <div style={{ display: 'flex', gap: 8, alignItems: 'center', marginTop: 8, flexWrap: 'wrap' }}>
+                <button className="btn-secondary" style={smallBtn} onClick={() => setEditingStayId(s.id)}>
+                  Edit
+                </button>
+                <button className="btn-primary" style={smallBtn} disabled={sendingRequestId === s.id} onClick={() => approveRequest(s)}>
+                  {sendingRequestId === s.id ? 'Sending...' : 'Approve'}
+                </button>
+                <button
+                  className="btn-secondary"
+                  style={{ ...smallBtn, color: '#C0392B', borderColor: '#C0392B' }}
+                  disabled={sendingRequestId === s.id}
+                  onClick={() => denyRequest(s)}
+                >
+                  Deny
+                </button>
+                <StatusText text={requestActionStatus[s.id]} />
+              </div>
+            </>
+          ) : (
+            <>
+              <EditFields stay={s} showRates={false} breakdown={costBreakdownFor(s)} />
+              <div style={{ display: 'flex', gap: 8, alignItems: 'center', marginTop: 8, flexWrap: 'wrap' }}>
+                <button className="btn-primary" style={smallBtn} disabled={savingStayEditId === s.id} onClick={() => saveStayEdits(s)}>
+                  {savingStayEditId === s.id ? 'Saving...' : 'Save'}
+                </button>
+                <button className="btn-secondary" style={smallBtn} onClick={() => cancelStayEdits(s.id)}>
+                  Cancel
+                </button>
+                <StatusText text={requestActionStatus[s.id]} />
+              </div>
+            </>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+export function StayCard({ stay: s }) {
+  const {
+    expandedStayId, setExpandedStayId, editingStayId, setEditingStayId, lists, settings,
+    billingFieldFor, costBreakdownFor, sendingBillId, billingSendStatus, markingPaidId, paidStatus,
+    requestActionStatus, savingStayEditId, saveStayEdits, cancelStayEdits, sendBill, markPaid,
+    sendCancellationFee, waiveCancellationFee, cancelingStayId, setCancelingStayId, openCancelBox,
+    cancelFeeDrafts, setCancelFeeDrafts, cancelSendingId, cancelStatus, cancelStayAsAdmin,
+  } = useAdminData();
+  const { replacedByStayId } = lists;
+  const isExpanded = expandedStayId === s.id;
+  const isEditing = editingStayId === s.id;
+  // Computed whenever the card is open, so the math behind the cost is
+  // always visible, not only in Edit.
+  const breakdown = isExpanded ? costBreakdownFor(s) : null;
+  return (
+    <div className="stay-card">
+      <div
+        className="stay-dates"
+        style={{ cursor: 'pointer', justifyContent: 'space-between' }}
+        onClick={() => {
+          setExpandedStayId(isExpanded ? null : s.id);
+          if (isExpanded) setEditingStayId(null);
+        }}
+      >
+        <span>
+          {s.dogNames.join(' & ')} — {s.ownerName}
+          {s.approval_status === 'denied' && (
+            <span className="stay-flag" style={{ marginLeft: 8, verticalAlign: 'middle' }}>Rejected</span>
+          )}
+          {s.approval_status === 'cancelled' && (
+            <span className="stay-flag" style={{ marginLeft: 8, verticalAlign: 'middle' }}>Cancelled</span>
+          )}
+          {s.paid_at && (
+            <span className="stay-paid-badge" style={{ marginLeft: 8, verticalAlign: 'middle' }}>Paid</span>
+          )}
+        </span>
+        <button className="btn-secondary" style={{ ...smallBtn, flexShrink: 0 }}>
+          {isExpanded ? 'Hide' : 'View'}
+        </button>
+      </div>
+      <div className="stay-meta">{formatDate(s.check_in)} – {formatDate(s.check_out)}</div>
+      {isExpanded && (
+        <div style={{ marginTop: 8 }}>
+          <div className="stay-meta">{s.ownerPhone}</div>
+          {s.approval_status === 'denied' && s.denial_reason && (
+            <div className="stay-notes">Reason given: "{s.denial_reason}"</div>
+          )}
+          <PhotoRow stay={s} />
+          {s.approval_status === 'cancelled' && (
+            <div className="stay-meta">
+              {replacedByStayId.has(s.id)
+                ? `Replaced by a date change (${formatDate(replacedByStayId.get(s.id).check_in)} – ${formatDate(replacedByStayId.get(s.id).check_out)})`
+                : s.cancelled_by === 'admin' ? 'Cancelled by admin' : 'Cancelled by the client'}{s.cancelled_at ? ` on ${formatDate(s.cancelled_at.slice(0, 10))}` : ''} · {
+                Number(s.cancellation_fee) > 0
+                  ? `Cancellation fee: $${formatMoney(s.cancellation_fee)} of a $${formatMoney(s.estimated_cost)} estimate${s.cancellation_fee_waived_at ? ' (waived)' : ''}`
+                  : 'No cancellation fee'
+              }
+            </div>
+          )}
+          {!isEditing ? (
+            <>
+              <div className="stay-meta">
+                Drop-off: {billingFieldFor(s, 'dropTime', s.drop_time ? s.drop_time.slice(0, 5) : '') || '—'} · Pickup: {billingFieldFor(s, 'pickupTime', s.pickup_time ? s.pickup_time.slice(0, 5) : '') || '—'}
+              </div>
+              {/* A cancelled stay's money is its fee (shown above), not the stay's own cost. */}
+              {s.approval_status !== 'cancelled' && (
+                <>
+                  <div className="stay-meta">
+                    {s.paid_at ? 'Paid cost' : s.billed_at ? 'Billed cost' : 'Estimated cost'}: {(() => {
+                      const fc = billingFieldFor(s, 'finalCost', s.estimated_cost != null ? String(s.estimated_cost) : '');
+                      return fc ? `$${formatMoney(fc)}` : '—';
+                    })()}
+                  </div>
+                  <CostBreakdown breakdown={breakdown} multiDogDiscount={settings.multiDogDiscount} />
+                </>
+              )}
+              {s.perDog.map((pd, i) => (
+                <div key={i}>
+                  {(pd.breed || pd.dob) && (
+                    <div className="stay-meta">
+                      {s.perDog.length > 1 ? `${pd.name} — ` : ''}{pd.breed}
+                      {pd.dob && `${pd.breed ? ' · ' : ''}DOB: ${formatDate(pd.dob)} · Age at stay: ${calcAge(pd.dob)}`}
+                    </div>
+                  )}
+                  {pd.aggression_history === 'yes' && <div className="stay-flag">⚠ {s.perDog.length > 1 ? `${pd.name}: ` : ''}Aggression noted: {pd.aggression_detail}</div>}
+                  {pd.health_concerns === 'yes' && <div className="stay-flag">⚕ {s.perDog.length > 1 ? `${pd.name}: ` : ''}Health note: {pd.health_detail}</div>}
+                </div>
+              ))}
+              {s.notes && <div className="stay-notes">"{s.notes}"</div>}
+              <WaiverToggle stay={s} />
+            </>
+          ) : (
+            <EditFields stay={s} showRates breakdown={breakdown} />
+          )}
+          {cancellationFeeOwed(s) && !s.paid_at && (
+            <div style={{ display: 'flex', gap: 8, alignItems: 'center', marginTop: 8, flexWrap: 'wrap' }}>
+              <button className="btn-primary" style={smallBtn} disabled={sendingBillId === s.id} onClick={() => sendCancellationFee(s)}>
+                {sendingBillId === s.id ? 'Sending...' : s.billed_at ? 'Resend Fee Text' : 'Send Fee Text'}
+              </button>
+              {!s.billed_at && (
+                <button className="btn-secondary" style={smallBtn} disabled={sendingBillId === s.id} onClick={() => waiveCancellationFee(s)}>
+                  Waive Fee
+                </button>
+              )}
+              {s.billed_at && (
+                <button
+                  className="btn-primary"
+                  style={{ ...smallBtn, background: '#7D9B76' }}
+                  disabled={markingPaidId === s.id}
+                  onClick={() => markPaid(s)}
+                >
+                  {markingPaidId === s.id ? 'Saving...' : 'Mark Paid'}
+                </button>
+              )}
+              <StatusText text={billingSendStatus[s.id]} />
+              <StatusText text={paidStatus[s.id]} />
+            </div>
+          )}
+          {s.approval_status === 'approved' && !s.paid_at && (
+            <div style={{ display: 'flex', gap: 8, alignItems: 'center', marginTop: 8, flexWrap: 'wrap' }}>
+              {isEditing ? (
+                <>
+                  <button className="btn-primary" style={smallBtn} disabled={savingStayEditId === s.id} onClick={() => saveStayEdits(s)}>
+                    {savingStayEditId === s.id ? 'Saving...' : 'Save'}
+                  </button>
+                  <button className="btn-secondary" style={smallBtn} onClick={() => cancelStayEdits(s.id)}>
+                    Cancel
+                  </button>
+                </>
+              ) : (
+                <button className="btn-secondary" style={smallBtn} onClick={() => setEditingStayId(s.id)}>
+                  Edit
+                </button>
+              )}
+              <button className="btn-primary" style={smallBtn} disabled={sendingBillId === s.id} onClick={() => sendBill(s)}>
+                {sendingBillId === s.id ? 'Sending...' : 'Send Billing Text'}
+              </button>
+              {s.billed_at && (
+                <button
+                  className="btn-primary"
+                  style={{ ...smallBtn, background: '#7D9B76' }}
+                  disabled={markingPaidId === s.id}
+                  onClick={() => markPaid(s)}
+                >
+                  {markingPaidId === s.id ? 'Saving...' : 'Mark Paid'}
+                </button>
+              )}
+              <StatusText text={billingSendStatus[s.id]} />
+              <StatusText text={paidStatus[s.id]} />
+              <StatusText text={requestActionStatus[s.id]} />
+              {!s.billed_at && !isEditing && cancelingStayId !== s.id && (
+                <button className="btn-secondary" style={smallBtn} onClick={() => openCancelBox(s)}>
+                  Cancel Stay
+                </button>
+              )}
+            </div>
+          )}
+          {s.approval_status === 'approved' && !s.billed_at && cancelingStayId === s.id && (() => {
+            const { percent } = policyCancellationFee(settings.cancellationPolicy, s.check_in, s.drop_time, s.estimated_cost);
+            const draft = cancelFeeDrafts[s.id] ?? '';
+            const feeValid = draft.trim() !== '' && Number.isFinite(Number(draft)) && Number(draft) >= 0;
+            return (
+              <div style={{ marginTop: 10, padding: 10, border: '1.5px solid #D5D9DE', borderRadius: 8 }}>
+                <div className="stay-meta">
+                  Cancel this stay and text {s.ownerName} that it's cancelled. Policy: {percent}% of the ${formatMoney(s.estimated_cost)} estimate - change the fee if you like ($0 for no fee).
+                </div>
+                <div style={{ display: 'flex', gap: 8, alignItems: 'center', marginTop: 8, flexWrap: 'wrap' }}>
+                  <label htmlFor={`cancel-fee-${s.id}`} style={{ fontSize: '0.85rem' }}>Cancellation fee</label>
+                  <span style={{ fontSize: '0.85rem' }}>$</span>
+                  <input
+                    id={`cancel-fee-${s.id}`}
+                    type="number"
+                    min="0"
+                    value={draft}
+                    onChange={e => setCancelFeeDrafts(prev => ({ ...prev, [s.id]: e.target.value }))}
+                    style={{ width: 90, padding: '6px 10px', border: '1.5px solid #D5D9DE', borderRadius: 6, fontSize: '0.85rem' }}
+                  />
+                  <button
+                    className="btn-primary"
+                    style={{ ...smallBtn, background: '#B5543C' }}
+                    disabled={!feeValid || cancelSendingId === s.id}
+                    onClick={() => cancelStayAsAdmin(s)}
+                  >
+                    {cancelSendingId === s.id ? 'Cancelling...' : 'Confirm Cancellation'}
+                  </button>
+                  <button className="btn-secondary" style={smallBtn} disabled={cancelSendingId === s.id} onClick={() => setCancelingStayId(null)}>
+                    Keep Stay
+                  </button>
+                  <StatusText text={cancelStatus[s.id]} />
+                </div>
+              </div>
+            );
+          })()}
+        </div>
+      )}
+    </div>
+  );
+}
