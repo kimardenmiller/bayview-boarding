@@ -110,6 +110,11 @@ export const SETTINGS = {
   SMS_CANCELLED: `Hi {firstName}! Your stay for {dogName} ({dropDate} - {pickDate}) has been cancelled.{cancellationFeeNote}\n— Kim & Estee`,
   SMS_CANCELLATION_FEE: `Hi {firstName}! Here's the cancellation fee for {dogName}'s stay ({dropDate} - {pickDate}), per our cancellation policy:\n{billingBreakdown}\nTotal: \${finalCost}\n\nYou can make payment on Venmo @Kim-Miller or Zelle @(650) 302-0731.\n\n— Kim & Estee`,
 
+  // One text for all of an owner's unbilled stays (Dec 9, 2026), sent
+  // from the client's page in Admin > Clients. The payment line is the
+  // Billing template's own. Same default as the migration.
+  SMS_STATEMENT: `Hi {firstName}! Thank you for visiting Bayview Boarding. Here is your statement for all stays not yet billed:\n{billingBreakdown}\nTotal: \${finalCost}\nYou can make payment on Venmo @Kim-Miller or Zelle @(650) 302-0731. Please leave us a review: https://g.page/r/CX9YK-LEWX_nEAI/review\n— Kim & Estee`,
+
   // Exactly 3 tiers by hours left before drop-off (see calc.js's
   // formatCancellationPolicy) - admin-editable, this is the fallback.
   CANCELLATION_POLICY: { lateHours: 72, lastMinuteHours: 24, earlyFeePercent: 0, lateFeePercent: 50, lastMinuteFeePercent: 75 },

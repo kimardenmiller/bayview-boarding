@@ -1,9 +1,11 @@
 import { useState } from 'react';
 import { useAdminData } from './AdminData';
 import { RequestCard, StayCard } from './StayCards';
+import { formatDate, formatMoney, formatShortDate, formatTime12h } from '../calc';
 
 // Stays tab: the calendar resync button, then one sub-tab per stay list
-// (Requests, Unbilled, Awaiting Payment, Past Stays), each with a count.
+// (Current, Requests, Upcoming, Unbilled, Awaiting Payment, Past Stays),
+// each with a count. Current opens by default.
 // Every sub-tab stays mounted (just hidden), so an open card or an
 // unsaved edit survives switching between them.
 
@@ -15,36 +17,26 @@ function Badge({ count }) {
 }
 
 export default function StaysTab() {
-  const { lists } = useAdminData();
-  const { pendingRequests, unbilledStays, awaitingPaymentStays, pastStaysOwners } = lists;
-  const [section, setSection] = useState('requests');
+  const { lists, openClient } = useAdminData();
+  const {
+    currentStays, pendingRequests, upcomingStays, unbilledStays,
+    awaitingPaymentStays, awaitingStatements, pastStaysOwners,
+  } = lists;
+  const [section, setSection] = useState('current');
   const [search, setSearch] = useState('');
-  // Past Stays opens an owner (not a dog).
-  const [selectedOwnerPhone, setSelectedOwnerPhone] = useState(null);
 
+  const q = search.toLowerCase();
   const filteredOwners = pastStaysOwners.filter(o =>
-    o.ownerName?.toLowerCase().includes(search.toLowerCase()) ||
-    o.dogNames.some(n => n.toLowerCase().includes(search.toLowerCase()))
+    o.ownerName?.toLowerCase().includes(q) || o.dogNames.some(n => n.toLowerCase().includes(q))
   );
-  const selectedOwner = pastStaysOwners.find(o => o.ownerPhone === selectedOwnerPhone) || null;
-
-  if (selectedOwner) {
-    return (
-      <div className="owner-detail">
-        <button className="back-btn" style={{ marginBottom: 12 }} onClick={() => setSelectedOwnerPhone(null)}>← All Owners</button>
-        <h2>{selectedOwner.ownerName}</h2>
-        <p className="admin-owner">{selectedOwner.dogNames.join(', ')}</p>
-        <div className="stay-history">
-          {selectedOwner.stays.map(s => <StayCard key={s.id} stay={s} />)}
-        </div>
-      </div>
-    );
-  }
+  const awaitingCount = awaitingPaymentStays.length + awaitingStatements.length;
 
   const sections = [
+    { key: 'current', label: 'Current', count: currentStays.length },
     { key: 'requests', label: 'Requests', count: pendingRequests.length },
+    { key: 'upcoming', label: 'Upcoming', count: upcomingStays.length },
     { key: 'unbilled', label: 'Unbilled', count: unbilledStays.length },
-    { key: 'awaiting', label: 'Awaiting Payment', count: awaitingPaymentStays.length },
+    { key: 'awaiting', label: 'Awaiting Payment', count: awaitingCount },
     { key: 'past', label: 'Past Stays', count: 0 },
   ];
 
@@ -66,6 +58,22 @@ export default function StaysTab() {
         ))}
       </div>
 
+      <div role="tabpanel" hidden={section !== 'current'} className="rate-setting current-section">
+        <label className="field-label">
+          Here Now <Badge count={currentStays.length} />
+        </label>
+        {currentStays.length === 0 && <p className="empty" style={{ padding: '8px 0' }}>No dogs here right now.</p>}
+        <div className="stay-history">
+          {currentStays.map(s => (
+            <StayCard
+              key={s.id}
+              stay={s}
+              summary={`Pickup: ${formatShortDate(s.check_out)}${s.pickup_time ? ` at ${formatTime12h(s.pickup_time.slice(0, 5))}` : ''}`}
+            />
+          ))}
+        </div>
+      </div>
+
       <div role="tabpanel" hidden={section !== 'requests'} className="rate-setting requests-section">
         <label className="field-label">
           Requests <Badge count={pendingRequests.length} />
@@ -76,10 +84,21 @@ export default function StaysTab() {
         </div>
       </div>
 
+      <div role="tabpanel" hidden={section !== 'upcoming'} className="rate-setting upcoming-section">
+        <label className="field-label">
+          Upcoming <Badge count={upcomingStays.length} />
+        </label>
+        {upcomingStays.length === 0 && <p className="empty" style={{ padding: '8px 0' }}>No upcoming stays.</p>}
+        <div className="stay-history">
+          {upcomingStays.map(s => <StayCard key={s.id} stay={s} />)}
+        </div>
+      </div>
+
       <div role="tabpanel" hidden={section !== 'unbilled'} className="rate-setting unbilled-section">
         <label className="field-label">
           Unbilled Stays <Badge count={unbilledStays.length} />
         </label>
+        <div style={hint}>Finished stays not billed yet. To bill a client's stays in one text, use Send Statement on their page in Clients.</div>
         {unbilledStays.length === 0 && <p className="empty" style={{ padding: '8px 0' }}>Nothing to bill right now.</p>}
         <div className="stay-history">
           {unbilledStays.map(s => <StayCard key={s.id} stay={s} />)}
@@ -88,10 +107,11 @@ export default function StaysTab() {
 
       <div role="tabpanel" hidden={section !== 'awaiting'} className="rate-setting awaiting-payment-section">
         <label className="field-label">
-          Awaiting Payment <Badge count={awaitingPaymentStays.length} />
+          Awaiting Payment <Badge count={awaitingCount} />
         </label>
-        {awaitingPaymentStays.length === 0 && <p className="empty" style={{ padding: '8px 0' }}>Nothing billed and awaiting payment right now.</p>}
+        {awaitingCount === 0 && <p className="empty" style={{ padding: '8px 0' }}>Nothing billed and awaiting payment right now.</p>}
         <div className="stay-history">
+          {awaitingStatements.map(st => <StatementCard key={st.statementId} statement={st} />)}
           {awaitingPaymentStays.map(s => <StayCard key={s.id} stay={s} />)}
         </div>
       </div>
@@ -101,8 +121,8 @@ export default function StaysTab() {
         <input className="search-input" placeholder="Search by owner or dog name..." value={search} onChange={e => setSearch(e.target.value)} />
         {filteredOwners.length === 0 && <p className="empty">No records found.</p>}
         <div className="dog-list">
-          {filteredOwners.map((o, i) => (
-            <div key={i} className="dog-row" onClick={() => setSelectedOwnerPhone(o.ownerPhone)}>
+          {filteredOwners.map(o => (
+            <div key={o.ownerKey} className="dog-row" onClick={() => openClient(o.ownerKey)}>
               <div className="dog-row-left">
                 <div className="dog-row-name">{o.ownerName}</div>
                 <div className="dog-row-owner">{o.dogNames.join(', ')}</div>
@@ -116,6 +136,39 @@ export default function StaysTab() {
         </div>
       </div>
     </>
+  );
+}
+
+// One statement awaiting payment: every stay on it, one total, and one
+// Mark Paid that pays them all (one Payment Received text).
+function StatementCard({ statement: st }) {
+  const { markStatementPaid, sendingStatementKey, statementStatus, openClient } = useAdminData();
+  const busy = sendingStatementKey === st.statementId;
+  return (
+    <div className="stay-card statement-card">
+      <div className="stay-dates" style={{ justifyContent: 'space-between' }}>
+        <span>Statement — {st.ownerName}</span>
+        <button className="btn-secondary" style={{ padding: '4px 10px', fontSize: '0.78rem', flexShrink: 0 }} onClick={() => openClient(st.ownerKey)}>
+          Client
+        </button>
+      </div>
+      <div className="stay-meta">Sent {formatDate(st.billedAt?.slice(0, 10))} · {st.stays.length} stay{st.stays.length === 1 ? '' : 's'}</div>
+      <div className="stay-meta" style={{ whiteSpace: 'pre-line', marginTop: 6 }}>{st.lines}</div>
+      <div className="stay-meta" style={{ fontWeight: 600 }}>Total: ${formatMoney(st.total)}</div>
+      <div style={{ display: 'flex', gap: 8, alignItems: 'center', marginTop: 8, flexWrap: 'wrap' }}>
+        <button
+          className="btn-primary"
+          style={{ padding: '4px 10px', fontSize: '0.78rem', background: '#7D9B76' }}
+          disabled={busy}
+          onClick={() => markStatementPaid(st)}
+        >
+          {busy ? 'Saving...' : 'Mark Paid'}
+        </button>
+        {statementStatus[st.statementId] && (
+          <span className="field-error" style={{ fontSize: '0.78rem' }}>{statementStatus[st.statementId]}</span>
+        )}
+      </div>
+    </div>
   );
 }
 

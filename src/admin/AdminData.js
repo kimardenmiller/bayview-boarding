@@ -1,5 +1,5 @@
 import { createContext, useContext, useMemo, useState } from 'react';
-import { calcCostBreakdown, formatCostBreakdownText, formatMoney, policyCancellationFee } from '../calc';
+import { buildStatement, calcCostBreakdown, formatCostBreakdownText, formatMoney, policyCancellationFee } from '../calc';
 import { makeAdminApi } from './api';
 import { buildStayLists } from './stayLists';
 
@@ -46,6 +46,16 @@ export function AdminDataProvider({
 
   const stayActions = useStayActions({ api, applyDogs, settings });
   const settingsSaver = useSettingsSaver({ api, settings, setAdminSettings });
+  const statementActions = useStatementActions({ api, applyDogs, settings, adminSettings });
+
+  // Which top tab is open, and which client's page the Clients tab
+  // shows. Here (not in a tab) so a Past Stays row can open a client.
+  const [tab, setTab] = useState('stays');
+  const [selectedClientKey, setSelectedClientKey] = useState(null);
+  function openClient(key) {
+    setSelectedClientKey(key);
+    setTab('clients');
+  }
 
   // Retry after a failed sign-in settings read.
   async function reloadSettings() {
@@ -60,7 +70,8 @@ export function AdminDataProvider({
   const value = {
     pw, api, dogs, totalStays, applyDogs, lists, settings,
     feedback, setFeedback, testers, setTesters, adminSettings, reloadSettings, reloadingSettings,
-    ...stayActions, ...settingsSaver,
+    tab, setTab, selectedClientKey, setSelectedClientKey, openClient,
+    ...stayActions, ...settingsSaver, ...statementActions,
   };
   return <AdminDataContext.Provider value={value}>{children}</AdminDataContext.Provider>;
 }
@@ -124,7 +135,73 @@ export function smsTemplatesFrom(data, current) {
     paid: data.smsPaid ?? current.paid,
     cancelled: data.smsCancelled ?? current.cancelled,
     cancellationFee: data.smsCancellationFee ?? current.cancellationFee,
+    statement: data.smsStatement ?? current.statement,
   };
+}
+
+// ── Statements ──────────────────────────────────────────────────────────
+// Send Statement (a client's page): one text listing every unbilled stay
+// of theirs, then billStatement marks them all billed under one
+// statement id. Mark Paid on a statement: one Payment Received text,
+// then markPaid pays every stay on it. Text first, as everywhere else.
+function useStatementActions({ api, applyDogs, settings, adminSettings }) {
+  const { smsTemplates } = settings;
+  const [sendingStatementKey, setSendingStatementKey] = useState(null);
+  const [statementStatus, setStatementStatus] = useState({});
+  const setStatus = (key, msg) => setStatementStatus(prev => ({ ...prev, [key]: msg }));
+  const allDogNames = stays => [...new Set(stays.flatMap(s => s.dogNames))].join(' & ');
+
+  async function sendStatement(client) {
+    const stays = client.unbilled;
+    if (stays.length === 0) return;
+    const { lines, total } = buildStatement(stays);
+    setSendingStatementKey(client.key);
+    setStatus(client.key, null);
+    // The Statement template is admin-only (never in App's public read),
+    // so the saved row from sign-in is the real one.
+    const sms = await api.text({
+      type: 'statement', owner_name: client.name, owner_phone: client.phone,
+      dog_name: allDogNames(stays), final_cost: total, billing_breakdown: lines,
+      message_template: adminSettings?.smsStatement ?? smsTemplates.statement,
+    });
+    if (sms.error) {
+      setSendingStatementKey(null);
+      setStatus(client.key, 'Failed to send. Please try again.');
+      return;
+    }
+    const { data, error } = await api.admin('billStatement', { stayIds: stays.map(s => s.id) });
+    setSendingStatementKey(null);
+    if (error) {
+      setStatus(client.key, 'Sent, but failed to save - these stays may still show as unbilled.');
+      return;
+    }
+    setStatus(client.key, `Statement sent - ${stays.length} stay${stays.length === 1 ? '' : 's'} moved to Awaiting Payment.`);
+    applyDogs(data);
+  }
+
+  async function markStatementPaid(statement) {
+    const key = statement.statementId;
+    setSendingStatementKey(key);
+    setStatus(key, null);
+    const sms = await api.text({
+      type: 'paid', owner_name: statement.ownerName, owner_phone: statement.ownerPhone,
+      dog_name: allDogNames(statement.stays), message_template: smsTemplates.paid,
+    });
+    if (sms.error) {
+      setSendingStatementKey(null);
+      setStatus(key, 'Failed to send. Please try again.');
+      return;
+    }
+    const { data, error } = await api.admin('markPaid', { stayIds: statement.stays.map(s => s.id) });
+    setSendingStatementKey(null);
+    if (error) {
+      setStatus(key, 'Sent, but failed to save - it may show as unpaid again.');
+      return;
+    }
+    applyDogs(data);
+  }
+
+  return { sendingStatementKey, statementStatus, sendStatement, markStatementPaid };
 }
 
 // ── Stay card state and actions ─────────────────────────────────────────

@@ -19,6 +19,7 @@ export const TEMPLATE_LABELS = [
   { key: 'paid', label: 'Payment Received' },
   { key: 'cancelled', label: 'Stay Cancelled (by client)' },
   { key: 'cancellationFee', label: 'Cancellation Fee Bill' },
+  { key: 'statement', label: 'Statement' },
 ];
 
 const textarea = { width: '100%', padding: '8px 10px', border: '1.5px solid #D5D9DE', borderRadius: 6, fontSize: '0.82rem', fontFamily: 'inherit' };

@@ -133,6 +133,20 @@ function stubSupabase(opts: {
     // syncStayCalendarEvent's own .single() lookup - real PostgREST
     // returns the object directly (not array-wrapped) for .single(), or
     // a 406 if no row matches.
+    // An `id=in.(a,b)` filter (billStatement/markPaid for a statement,
+    // Dec 9, 2026): returns/patches every matching staysById row.
+    const idParam = url.searchParams.get('id') ?? '';
+    if (table === 'stays' && idParam.startsWith('in.(') && opts.staysById) {
+      const ids = idParam.slice(4, -1).split(',');
+      const rows = ids.map((id) => opts.staysById![id]).filter(Boolean);
+      if (method === 'GET') return new Response(JSON.stringify(rows), { status: 200 });
+      if (method === 'PATCH') {
+        const onlyUnbilled = url.searchParams.get('billed_at') === 'is.null';
+        const patched = rows.filter((r) => !onlyUnbilled || !r.billed_at);
+        for (const r of patched) Object.assign(r, body);
+        return new Response(JSON.stringify(patched.map((r) => ({ id: r.id }))), { status: 200 });
+      }
+    }
     const byId = opts.staysById?.[url.searchParams.get('id')?.replace('eq.', '') ?? ''];
     if (table === 'stays' && method === 'GET' && byId) {
       return new Response(JSON.stringify(byId), { status: 200 });
@@ -1032,6 +1046,76 @@ Deno.test('denyStay: denying a date change leaves the original untouched', async
     assertEquals(res.status, 200);
     assertEquals(original.approval_status, 'approved');
     assertEquals(stub.calls.filter((c) => c.table === 'google-calendar-event').length, 0);
+  } finally {
+    stub.restore();
+  }
+});
+
+// ── Statements: one text for several unbilled stays (Dec 9, 2026) ──
+
+function unbilledStay(id: string, extra: Record<string, unknown> = {}) {
+  return { id, owner_id: 'owner-1', approval_status: 'approved', billed_at: null, cancellation_fee: null, cancellation_fee_waived_at: null, ...extra };
+}
+
+Deno.test('billStatement: requires stayIds', async () => {
+  const stub = stubSupabase();
+  try {
+    const res = await handleRequest(postRequest({ password: ADMIN_PASSWORD, action: 'billStatement' }));
+    assertEquals(res.status, 400);
+  } finally {
+    stub.restore();
+  }
+});
+
+Deno.test('billStatement: bills every stay together with one shared statement_id, including an owed cancellation fee', async () => {
+  const staysById = {
+    a: unbilledStay('a'),
+    b: unbilledStay('b'),
+    c: unbilledStay('c', { approval_status: 'cancelled', cancellation_fee: 50 }),
+  };
+  const stub = stubSupabase({ staysById });
+  try {
+    const res = await handleRequest(postRequest({ password: ADMIN_PASSWORD, action: 'billStatement', stayIds: ['a', 'b', 'c'] }));
+    assertEquals(res.status, 200);
+    const ids = new Set(Object.values(staysById).map((s) => (s as Record<string, unknown>).statement_id));
+    assertEquals(ids.size, 1);
+    const [statementId] = [...ids];
+    assertEquals(typeof statementId, 'string');
+    for (const s of Object.values(staysById)) assertEquals(typeof (s as Record<string, unknown>).billed_at, 'string');
+  } finally {
+    stub.restore();
+  }
+});
+
+Deno.test('billStatement: refuses (409, nothing billed) stays from two owners, an already-billed stay, or a waived fee', async () => {
+  const cases = [
+    { a: unbilledStay('a'), b: unbilledStay('b', { owner_id: 'owner-2' }) },
+    { a: unbilledStay('a'), b: unbilledStay('b', { billed_at: '2026-12-01T00:00:00Z' }) },
+    { a: unbilledStay('a'), b: unbilledStay('b', { approval_status: 'cancelled', cancellation_fee: 50, cancellation_fee_waived_at: '2026-12-01T00:00:00Z' }) },
+    { a: unbilledStay('a'), b: unbilledStay('b', { approval_status: 'pending' }) },
+  ];
+  for (const staysById of cases) {
+    const stub = stubSupabase({ staysById });
+    try {
+      const res = await handleRequest(postRequest({ password: ADMIN_PASSWORD, action: 'billStatement', stayIds: ['a', 'b'] }));
+      assertEquals(res.status, 409);
+      assertEquals(stub.calls.some((c) => c.method === 'PATCH'), false);
+    } finally {
+      stub.restore();
+    }
+  }
+});
+
+Deno.test('markPaid: with stayIds, pays every stay on a statement at once', async () => {
+  const staysById = { a: unbilledStay('a', { billed_at: 'x' }), b: unbilledStay('b', { billed_at: 'x' }) };
+  const stub = stubSupabase({ staysById });
+  try {
+    const res = await handleRequest(postRequest({ password: ADMIN_PASSWORD, action: 'markPaid', stayIds: ['a', 'b'] }));
+    assertEquals(res.status, 200);
+    const patchCall = stub.calls.find((c) => c.table === 'stays' && c.method === 'PATCH')!;
+    assertEquals(Object.keys(patchCall.body as Record<string, unknown>), ['paid_at']);
+    assertEquals(typeof (staysById.a as Record<string, unknown>).paid_at, 'string');
+    assertEquals(typeof (staysById.b as Record<string, unknown>).paid_at, 'string');
   } finally {
     stub.restore();
   }

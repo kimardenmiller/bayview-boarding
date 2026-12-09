@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { supabase } from './supabase';
 import { AdminDataProvider, useAdminData, applySettingsRow } from './admin/AdminData';
 import StaysTab from './admin/StaysTab';
+import ClientsTab from './admin/ClientsTab';
 import PricingTab from './admin/PricingTab';
 import ContentTab from './admin/ContentTab';
 import MessagesTab from './admin/MessagesTab';
@@ -88,6 +89,7 @@ export default function AdminView(props) {
 
 const TABS = [
   { key: 'stays', label: 'Stays', Component: StaysTab },
+  { key: 'clients', label: 'Clients', Component: ClientsTab },
   { key: 'pricing', label: 'Pricing', Component: PricingTab },
   { key: 'content', label: 'Content', Component: ContentTab },
   { key: 'messages', label: 'Messages', Component: MessagesTab },
@@ -97,8 +99,7 @@ const TABS = [
 // Every tab stays mounted (just hidden), so unsaved edits survive
 // switching tabs. The tab row scrolls sideways on a narrow phone.
 function AdminTabs({ onClose }) {
-  const { feedback, adminSettings, reloadSettings, reloadingSettings } = useAdminData();
-  const [tab, setTab] = useState('stays');
+  const { feedback, adminSettings, reloadSettings, reloadingSettings, tab, setTab } = useAdminData();
   const feedbackOpenCount = feedback.filter(f => f.status === 'open').length;
 
   return (

@@ -30,6 +30,7 @@ const DEFAULT_ROW = {
   primary_manager_phone: '4155550101',
   secondary_manager_phone: '4155550102',
   default_broadcast_message: 'Please have a look at our staging site and tell us what you think!',
+  sms_statement: 'Hi {firstName}! Statement:\n{billingBreakdown}\nTotal: ${finalCost}',
 };
 
 // Filters the stubbed row down to whatever `select=col1,col2` the real
@@ -595,6 +596,37 @@ Deno.test('updates the manager phone numbers, trimming them, and allows clearing
     }));
     assertEquals(cleared.status, 200);
     assertEquals((await cleared.json()).secondaryManagerPhone, '');
+  } finally {
+    stub.restore();
+  }
+});
+
+Deno.test('the statement template (Dec 9, 2026) is admin-only: in an admin read, never in a public one', async () => {
+  const stub = stubSupabase();
+  try {
+    const publicRes = await handleRequest(postRequest({}));
+    const publicBody = await publicRes.json();
+    assertEquals(publicBody.smsStatement, undefined);
+
+    const adminRes = await handleRequest(postRequest({ password: ADMIN_PASSWORD }));
+    const adminBody = await adminRes.json();
+    assertEquals(adminBody.smsStatement, DEFAULT_ROW.sms_statement);
+  } finally {
+    stub.restore();
+  }
+});
+
+Deno.test('updates the statement template, trimming it, and rejects a blank one', async () => {
+  const stub = stubSupabase();
+  try {
+    const res = await handleRequest(postRequest({ password: ADMIN_PASSWORD, updates: { smsStatement: '  New statement {billingBreakdown}  ' } }));
+    assertEquals(res.status, 200);
+    assertEquals(stub.db.settings.sms_statement, 'New statement {billingBreakdown}');
+    assertEquals((await res.json()).smsStatement, 'New statement {billingBreakdown}');
+
+    const blank = await handleRequest(postRequest({ password: ADMIN_PASSWORD, updates: { smsStatement: '   ' } }));
+    assertEquals(blank.status, 400);
+    assert((await blank.json()).error.includes('smsStatement must not be blank'));
   } finally {
     stub.restore();
   }

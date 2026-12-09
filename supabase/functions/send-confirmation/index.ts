@@ -38,6 +38,10 @@ const DEFAULT_PACKING_LIST = [
   "Written special instructions including vet name, address, and phone",
 ].join(", ");
 
+// The payment line from the Billing template (Zelle/Venmo only - no card
+// payments), shared by the statement and daycare billing fallbacks.
+const PAYMENT_LINE = "You can make payment on Venmo @Kim-Miller or Zelle @(650) 302-0731. Please leave us a review: https://g.page/r/CX9YK-LEWX_nEAI/review";
+
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
@@ -245,6 +249,15 @@ export async function handleRequest(req: Request): Promise<Response> {
     } else if (type === "cancelled") {
       // A client cancelled from My Stays (Oct 29, 2026).
       message = `Hi ${firstName}! Your stay for ${dog_name} (${dropDate} - ${pickDate}) has been cancelled.${templateVars.cancellationFeeNote}\n— Kim & Estee`;
+    } else if (type === "statement") {
+      // One text covering all of an owner's unbilled stays (Dec 9, 2026).
+      // The admin panel always sends the Statement template; this is
+      // only the fallback, same wording as its default.
+      message = `Hi ${firstName}! Thank you for visiting Bayview Boarding. Here is your statement for all stays not yet billed:\n${billing_breakdown || ""}\nTotal: $${formatDollars(final_cost)}\n${PAYMENT_LINE}\n— Kim & Estee`;
+    } else if (type === "daycare_billing") {
+      // An admin-booked daycare day (Dec 9, 2026) - fallback only, same
+      // wording as the Daycare Billing template's default.
+      message = `Hi ${firstName}! Thank you for bringing ${dog_name} to daycare at Bayview Boarding on ${dropDate}. Here's your billing detail:\n${billing_breakdown || ""}\nTotal: $${formatDollars(final_cost)}\n${PAYMENT_LINE}\n— Kim & Estee`;
     } else if (type === "cancellation_fee") {
       // Admin billing that cancellation's fee (Oct 29, 2026) - its own
       // text, since the regular billing one thanks them for a visit.

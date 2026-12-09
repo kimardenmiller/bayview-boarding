@@ -1,7 +1,7 @@
 import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import App from './App';
-import { formatDate, calcAge, calcCost, calcCostBreakdown, formatCostBreakdownText, isHolidayNight, getHolidayWindows, todayISO, formatMoney, isoFromLocalDate, formatTime12h, groupPortalStays, formatCancellationPolicy, policyCancellationFee } from './calc';
+import { formatDate, calcAge, calcCost, calcCostBreakdown, formatCostBreakdownText, isHolidayNight, getHolidayWindows, todayISO, formatMoney, isoFromLocalDate, formatTime12h, groupPortalStays, formatCancellationPolicy, policyCancellationFee, buildStatement, formatShortDate } from './calc';
 import { supabase } from './supabase';
 import { SETTINGS } from './settings';
 
@@ -62,6 +62,7 @@ const DEFAULT_SETTINGS = {
   smsPaid: 'Hi {firstName}! Payment received, thanks!',
   smsCancelled: 'Hi {firstName}! Cancelled {dogName}.{cancellationFeeNote}',
   smsCancellationFee: 'Hi {firstName}! Fee for {dogName}: ${finalCost}.',
+  smsStatement: 'Hi {firstName}! Statement:\n{billingBreakdown}\nTotal: ${finalCost}',
   cancellationPolicy: { lateHours: 72, lastMinuteHours: 24, earlyFeePercent: 0, lateFeePercent: 50, lastMinuteFeePercent: 75 },
   primaryManagerPhone: '4155550101',
   secondaryManagerPhone: '4155550102',
@@ -336,6 +337,12 @@ function goToBookUrl() {
 function openAdminTab(label) {
   const escaped = label.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   fireEvent.click(screen.getByRole('tab', { name: new RegExp(`^${escaped}`) }));
+}
+
+// Past Stays' owner list (the Clients tab lists the same owners too, so
+// a plain getByText would find both).
+function pastStays() {
+  return within(document.querySelector('.past-stays-section'));
 }
 
 async function loginAsAdmin(dogs = SAMPLE_DOGS, totalStays = SAMPLE_TOTAL_STAYS) {
@@ -2134,7 +2141,7 @@ describe('Admin login', () => {
 
   test('shows the singular "stay" label for a dog with exactly one billed stay', async () => {
     await loginAsAdmin([{ ...SAMPLE_DOGS[0], stays: [SAMPLE_DOGS[0].stays[0]] }], 1);
-    expect(screen.getByText('1 stay')).toBeInTheDocument();
+    expect(pastStays().getByText('1 stay')).toBeInTheDocument();
   });
 
   test('shows an empty state when there are no records', async () => {
@@ -2487,15 +2494,17 @@ describe('Admin — logged in — Requests', () => {
 });
 
 describe('Admin — logged in — Unbilled Stays', () => {
-  test('includes every unbilled stay - past, in-progress, and future - deduping a shared multi-dog stay, sorted earliest check-in first', async () => {
+  // Dec 9, 2026: finished stays only. A future stay is Upcoming instead
+  // (Sept 17, 2026 had put every unbilled stay here regardless of date).
+  test('includes every finished unbilled stay, deduping a shared multi-dog stay, sorted earliest check-in first; a future stay is in Upcoming instead', async () => {
     await loginAsAdminWithUnbilled();
     const cards = document.querySelectorAll('.unbilled-section .stay-card');
-    expect(cards.length).toBe(3); // stay-earliest, stay-shared (once, not twice), stay-future
+    expect(cards.length).toBe(2); // stay-earliest, stay-shared (once, not twice) - not the billed one or the future one
     expect(within(cards[0]).getByText('Bud — Kim')).toBeInTheDocument(); // stay-earliest
     expect(within(cards[1]).getByText('Fido & Bud — Kim')).toBeInTheDocument(); // stay-shared
-    expect(within(cards[2]).getByText('Bud — Kim')).toBeInTheDocument(); // stay-future
-    // The already-billed stay never renders a card at all
-    expect(cards.length).not.toBe(4);
+    const upcoming = document.querySelectorAll('.upcoming-section .stay-card');
+    expect(upcoming.length).toBe(1);
+    expect(upcoming[0].textContent).toContain('Bud — Kim'); // stay-future
   });
 
   test('an expanded unbilled stay shows breed, aggression, and health flags (Sept 24, 2026, on request)', async () => {
@@ -2912,7 +2921,7 @@ describe('Admin — logged in — Ideas & Bugs', () => {
     openAdminTab('Ideas, Bugs & Testers');
     await screen.findByText('Ideas & Bugs', { selector: 'h2' });
     openAdminTab('Stays');
-    expect(document.querySelector('.requests-section')).toBeVisible();
+    expect(document.querySelector('.current-section')).toBeVisible();
     expect(document.querySelector('.ideas-section')).not.toBeVisible();
   });
 });
@@ -3042,8 +3051,8 @@ describe('Admin — logged in', () => {
   test('filters the owner list by owner or dog name', async () => {
     await loginAsAdmin();
     await userEvent.type(screen.getByPlaceholderText('Search by owner or dog name...'), 'Bud');
-    expect(screen.getByText('Kim')).toBeInTheDocument();
-    expect(screen.queryByText('Estee')).not.toBeInTheDocument();
+    expect(pastStays().getByText('Kim')).toBeInTheDocument();
+    expect(pastStays().queryByText('Estee')).not.toBeInTheDocument();
   });
 
   test('close button closes the admin overlay', async () => {
@@ -3052,14 +3061,16 @@ describe('Admin — logged in', () => {
     expect(screen.queryByText('Bayview Boarding — Admin')).not.toBeInTheDocument();
   });
 
-  test('selecting an owner shows their full past-stay history, including per-dog flags and notes', async () => {
+  // Dec 9, 2026: a Past Stays row opens the owner's page in Clients.
+  test('selecting an owner opens their page in Clients, with their full stay history, including per-dog flags and notes', async () => {
     await loginAsAdmin();
-    fireEvent.click(screen.getByText('Kim'));
+    fireEvent.click(pastStays().getByText('Kim'));
     expect(await screen.findByRole('heading', { name: 'Kim' })).toBeInTheDocument();
-    expect(screen.getByText('Bud')).toBeInTheDocument(); // dog-names subtitle
+    expect(screen.getByRole('tab', { name: 'Clients' })).toHaveAttribute('aria-selected', 'true');
+    expect(within(document.querySelector('.client-dogs')).getByText('Bud')).toBeInTheDocument();
 
     // Bud has 2 past stays (Sept + June) — most recent check-in sorts first
-    const budCards = document.querySelectorAll('.stay-card');
+    const budCards = document.querySelectorAll('.client-stays .stay-card');
     expect(budCards).toHaveLength(2);
     expect(budCards[0].textContent).toContain('09/01/2026');
     expect(budCards[1].textContent).toContain('06/01/2026');
@@ -3070,10 +3081,10 @@ describe('Admin — logged in', () => {
     expect(within(budCards[0]).getByText(/Loves belly rubs/)).toBeInTheDocument();
     expect(within(budCards[0]).getByText(/DOB:/)).toBeInTheDocument();
 
-    fireEvent.click(screen.getByText(/All Owners/));
-    fireEvent.click(screen.getByText('Estee'));
+    fireEvent.click(screen.getByText(/All Clients/));
+    fireEvent.click(within(document.querySelector('.clients-section')).getByText('Estee'));
     expect(await screen.findByRole('heading', { name: 'Estee' })).toBeInTheDocument();
-    const chocoCard = document.querySelector('.stay-card');
+    const chocoCard = document.querySelector('.client-stays .stay-card');
     fireEvent.click(within(chocoCard).getByText(/Choco — Estee/));
     expect(within(chocoCard).getByText(/Aggression noted: Barks at mail carrier/)).toBeInTheDocument();
     expect(within(chocoCard).getByText(/Health note: Mild hip dysplasia/)).toBeInTheDocument();
@@ -3081,9 +3092,9 @@ describe('Admin — logged in', () => {
 
   test('a stay with a waiver snapshot offers to show it, collapsed by default; one without shows no such control', async () => {
     await loginAsAdmin();
-    fireEvent.click(screen.getByText('Kim'));
+    fireEvent.click(pastStays().getByText('Kim'));
     await screen.findByRole('heading', { name: 'Kim' });
-    const budCards = document.querySelectorAll('.stay-card');
+    const budCards = document.querySelectorAll('.client-stays .stay-card');
 
     // stay-1 (Sept) has a waiver_snapshot in the fixture; stay-3 (June) does not.
     // Only one stay expands at a time, so this checks each in turn.
@@ -3242,17 +3253,18 @@ describe('Admin — logged in', () => {
     expect(await screen.findByText('Already up to date - nothing to add.')).toBeInTheDocument();
   });
 
-  test('← All Owners returns from the owner detail view to Past Stays', async () => {
+  test('← All Clients returns from an owner\'s page to the client list', async () => {
     await loginAsAdmin();
-    fireEvent.click(screen.getByText('Kim'));
+    fireEvent.click(pastStays().getByText('Kim'));
     await screen.findByRole('heading', { name: 'Kim' });
-    fireEvent.click(screen.getByText(/All Owners/));
-    expect(await screen.findByText('Bayview Boarding — Admin')).toBeInTheDocument();
+    fireEvent.click(screen.getByText(/All Clients/));
+    expect(screen.queryByRole('heading', { name: 'Kim' })).not.toBeInTheDocument();
+    expect(screen.getByPlaceholderText('Search by owner, dog or phone...')).toBeVisible();
   });
 
   test('close button in the owner detail view closes the admin overlay', async () => {
     await loginAsAdmin();
-    fireEvent.click(screen.getByText('Kim'));
+    fireEvent.click(pastStays().getByText('Kim'));
     await screen.findByRole('heading', { name: 'Kim' });
     fireEvent.click(screen.getByText('✕'));
     expect(screen.queryByRole('heading', { name: 'Kim' })).not.toBeInTheDocument();
@@ -3261,12 +3273,13 @@ describe('Admin — logged in', () => {
   test('the panel is split into tabs (Dec 9, 2026), Stays open by default, each section in its own tab', async () => {
     await loginAsAdmin();
     const tabs = screen.getAllByRole('tab').filter(t => t.closest('.admin-tabs')).map(t => t.textContent);
-    expect(tabs).toEqual(['Stays', 'Pricing', 'Content', 'Messages', 'Ideas, Bugs & Testers']);
+    expect(tabs).toEqual(['Stays', 'Clients', 'Pricing', 'Content', 'Messages', 'Ideas, Bugs & Testers']);
     expect(screen.getByRole('tab', { name: 'Stays' })).toHaveAttribute('aria-selected', 'true');
     const panelOf = (selector) => document.querySelector(selector).closest('[role="tabpanel"][id^="admin-panel-"]').id;
     expect(panelOf('.calendar-backfill')).toBe('admin-panel-stays');
     expect(panelOf('.requests-section')).toBe('admin-panel-stays');
     expect(panelOf('.past-stays-section')).toBe('admin-panel-stays');
+    expect(panelOf('.clients-section')).toBe('admin-panel-clients');
     expect(panelOf('.day-rate-editor')).toBe('admin-panel-pricing');
     expect(panelOf('.cancellation-policy-editor')).toBe('admin-panel-pricing');
     expect(panelOf('.vet-editor')).toBe('admin-panel-content');
@@ -3283,15 +3296,15 @@ describe('Admin — logged in', () => {
     expect(document.getElementById('admin-panel-stays')).not.toBeVisible();
   });
 
-  test('the Stays tab lists each stay section as its own sub-tab, Requests first', async () => {
+  test('the Stays tab lists each stay section as its own sub-tab, Current first', async () => {
     await loginAsAdmin();
     const stays = within(document.getElementById('admin-panel-stays'));
-    expect(stays.getAllByRole('tab').map(t => t.textContent)).toEqual(['Requests', 'Unbilled', 'Awaiting Payment', 'Past Stays']);
-    expect(document.querySelector('.requests-section')).toBeVisible();
+    expect(stays.getAllByRole('tab').map(t => t.textContent)).toEqual(['Current', 'Requests', 'Upcoming', 'Unbilled', 'Awaiting Payment', 'Past Stays']);
+    expect(document.querySelector('.current-section')).toBeVisible();
     expect(document.querySelector('.past-stays-section')).not.toBeVisible();
     fireEvent.click(stays.getByRole('tab', { name: 'Past Stays' }));
     expect(document.querySelector('.past-stays-section')).toBeVisible();
-    expect(document.querySelector('.requests-section')).not.toBeVisible();
+    expect(document.querySelector('.current-section')).not.toBeVisible();
   });
 
   test('an unsaved edit survives switching tabs', async () => {
@@ -3330,12 +3343,12 @@ describe('Admin — logged in', () => {
     await loginAsAdmin(sharedStayDogs, 1);
 
     // One row for owner Pat, not two (one per dog)
-    expect(screen.getAllByText('Pat')).toHaveLength(1);
-    expect(screen.getByText('Don, Bob')).toBeInTheDocument();
+    expect(pastStays().getAllByText('Pat')).toHaveLength(1);
+    expect(pastStays().getByText('Don, Bob')).toBeInTheDocument();
 
-    fireEvent.click(screen.getByText('Pat'));
+    fireEvent.click(pastStays().getByText('Pat'));
     await screen.findByRole('heading', { name: 'Pat' });
-    const cards = document.querySelectorAll('.stay-card');
+    const cards = document.querySelectorAll('.client-stays .stay-card');
     expect(cards).toHaveLength(1); // deduped, not one per dog
     expect(within(cards[0]).getByText('Don & Bob — Pat')).toBeInTheDocument();
   });
@@ -3354,7 +3367,7 @@ describe('Admin — logged in', () => {
     }];
     await loginAsAdmin(deniedDog, 0);
 
-    fireEvent.click(screen.getByText('Sam'));
+    fireEvent.click(pastStays().getByText('Sam'));
     await screen.findByRole('heading', { name: 'Sam' });
     const card = screen.getByText('Rex — Sam').closest('.stay-card');
     expect(within(card).getByText('Rejected')).toBeInTheDocument();
@@ -4083,7 +4096,7 @@ describe('Admin — cancelled stays (client portal phase 2, Oct 29, 2026)', () =
 
   test('Cancel Stay prefills the policy fee, lets admin change it, texts the client first, then cancels with that fee', async () => {
     const adminCalls = await loginWith(dogWith([approvedStay('a1')]));
-    const section = document.querySelector('.unbilled-section');
+    const section = document.querySelector('.upcoming-section');
     fireEvent.click(within(section).getByText('View'));
     fireEvent.click(within(section).getByText('Cancel Stay'));
     const feeInput = within(section).getByLabelText('Cancellation fee');
@@ -4104,7 +4117,7 @@ describe('Admin — cancelled stays (client portal phase 2, Oct 29, 2026)', () =
 
   test('Keep Stay closes the cancel box without doing anything', async () => {
     const adminCalls = await loginWith(dogWith([approvedStay('a1')]));
-    const section = document.querySelector('.unbilled-section');
+    const section = document.querySelector('.upcoming-section');
     fireEvent.click(within(section).getByText('View'));
     fireEvent.click(within(section).getByText('Cancel Stay'));
     fireEvent.click(within(section).getByText('Keep Stay'));
@@ -4114,7 +4127,7 @@ describe('Admin — cancelled stays (client portal phase 2, Oct 29, 2026)', () =
 
   test('a fee that is blank or negative cannot be confirmed', async () => {
     await loginWith(dogWith([approvedStay('a1')]));
-    const section = document.querySelector('.unbilled-section');
+    const section = document.querySelector('.upcoming-section');
     fireEvent.click(within(section).getByText('View'));
     fireEvent.click(within(section).getByText('Cancel Stay'));
     fireEvent.change(within(section).getByLabelText('Cancellation fee'), { target: { value: '-5' } });
@@ -4129,7 +4142,7 @@ describe('Admin — cancelled stays (client portal phase 2, Oct 29, 2026)', () =
     supabase.functions.invoke.mockImplementation((fn, opts) => (
       fn === 'send-confirmation' ? Promise.resolve({ data: null, error: { message: 'Twilio down' } }) : realInvoke(fn, opts)
     ));
-    const section = document.querySelector('.unbilled-section');
+    const section = document.querySelector('.upcoming-section');
     fireEvent.click(within(section).getByText('View'));
     fireEvent.click(within(section).getByText('Cancel Stay'));
     fireEvent.click(within(section).getByText('Confirm Cancellation'));
@@ -4371,5 +4384,191 @@ describe('resizeImage (shrink photos before upload, Nov 3, 2026)', () => {
   test('falls back to the original where image decoding is unavailable', async () => {
     const file = bigFile();
     expect(await resizeImage(file)).toBe(file);
+  });
+});
+
+// ── Admin: Current, Upcoming, Clients and statements (Dec 9, 2026) ──────────
+describe('Admin — Clients and statements', () => {
+  const owner = { id: 'owner-kim', name: 'Kim Miller', phone: '6505551111', email: 'kim@test.com', vet_name: 'Marin Pet Hospital' };
+  const stay = (id, checkIn, checkOut, extra) => ({
+    id, check_in: daysFromToday(checkIn), check_out: daysFromToday(checkOut), drop_time: '09:00:00', pickup_time: '16:30:00',
+    estimated_cost: 210, number_of_dogs: 1, submitted_at: '2026-01-01T00:00:00Z', approval_status: 'approved',
+    billed_at: null, paid_at: null, statement_id: null, ...extra,
+  });
+  const dog = (id, name, stays, extra) => ({
+    id, name, breed: 'Labrador', dob: null, spay_neuter: 'yes',
+    aggression_history: 'no', aggression_detail: '', health_concerns: 'no', health_detail: '', owner, stays, ...extra,
+  });
+  // Kim: two finished unbilled stays (one shared by both dogs), one dog
+  // here now, one upcoming stay.
+  const KIM_DOGS = [
+    dog('dog-rex', 'Rex', [
+      stay('done-1', -10, -8, { estimated_cost: 210 }),
+      stay('shared-done', -5, -3, { estimated_cost: 380, number_of_dogs: 2 }),
+      stay('here-now', -1, 1),
+      stay('later', 5, 7),
+    ]),
+    dog('dog-bud', 'Bud', [
+      stay('shared-done', -5, -3, { estimated_cost: 380, number_of_dogs: 2 }),
+    ]),
+  ];
+  const OTHER_DOG = {
+    ...dog('dog-choco', 'Choco', [], { owner: { id: 'owner-estee', name: 'Estee', phone: '4155550123', email: '', vet_name: null } }),
+  };
+
+  async function login(dogs, adminData) {
+    const adminCalls = [];
+    mockInvokeDefaults({
+      'admin-data': async (opts) => {
+        adminCalls.push(opts.body);
+        if (adminData) return adminData(opts);
+        if (opts.body.action) return { data: { dogs: [], totalStays: 0 }, error: null };
+        return { data: { dogs, totalStays: 4 }, error: null };
+      },
+    });
+    goToAdminUrl();
+    render(<App />);
+    await userEvent.type(await screen.findByPlaceholderText('Password'), 'correct-password');
+    fireEvent.click(screen.getByText('Sign In'));
+    await screen.findByText('Bayview Boarding — Admin');
+    return adminCalls;
+  }
+
+  function openClientPage(name) {
+    openAdminTab('Clients');
+    fireEvent.click(within(document.querySelector('.clients-section')).getByText(name));
+  }
+
+  test('Current lists dogs here now with their pickup time; Upcoming lists approved stays not started; neither is Unbilled', async () => {
+    await login(KIM_DOGS);
+    const current = document.querySelector('.current-section');
+    expect(current).toBeVisible(); // Current is the Stays tab's first, default list
+    expect(current.querySelectorAll('.stay-card')).toHaveLength(1);
+    expect(within(current).getByText('Rex — Kim Miller')).toBeInTheDocument();
+    expect(within(current).getByText(`Pickup: ${formatShortDate(daysFromToday(1))} at 4:30 PM`)).toBeInTheDocument();
+    const upcoming = document.querySelector('.upcoming-section');
+    expect(upcoming.querySelectorAll('.stay-card')).toHaveLength(1);
+    expect(upcoming.textContent).toContain(formatDate(daysFromToday(5)));
+    const unbilled = document.querySelector('.unbilled-section');
+    expect(unbilled.querySelectorAll('.stay-card')).toHaveLength(2); // done-1, shared-done
+  });
+
+  test('Clients searches by owner, dog or phone', async () => {
+    await login([...KIM_DOGS, OTHER_DOG]);
+    openAdminTab('Clients');
+    const list = within(document.querySelector('.clients-section'));
+    const search = screen.getByPlaceholderText('Search by owner, dog or phone...');
+    fireEvent.change(search, { target: { value: 'choco' } });
+    expect(list.getByText('Estee')).toBeInTheDocument();
+    expect(list.queryByText('Kim Miller')).not.toBeInTheDocument();
+    fireEvent.change(search, { target: { value: '(650) 555-1111' } });
+    expect(list.getByText('Kim Miller')).toBeInTheDocument();
+    expect(list.queryByText('Estee')).not.toBeInTheDocument();
+    fireEvent.change(search, { target: { value: 'kim' } });
+    expect(list.getByText('Kim Miller')).toBeInTheDocument();
+  });
+
+  test('an owner page shows contact info, dogs, every stay and the statement preview', async () => {
+    await login(KIM_DOGS);
+    openClientPage('Kim Miller');
+    expect(screen.getByRole('heading', { name: 'Kim Miller' })).toBeInTheDocument();
+    const contact = document.querySelector('.client-contact');
+    expect(contact.textContent).toContain('6505551111');
+    expect(contact.textContent).toContain('kim@test.com');
+    expect(contact.textContent).toContain('Marin Pet Hospital');
+    const dogs = within(document.querySelector('.client-dogs'));
+    expect(dogs.getByText('Rex')).toBeInTheDocument();
+    expect(dogs.getByText('Bud')).toBeInTheDocument();
+    expect(document.querySelectorAll('.client-stays .stay-card')).toHaveLength(4); // shared stay once
+    const statement = document.querySelector('.client-statement');
+    expect(statement.textContent).toContain(`• Rex, ${formatShortDate(daysFromToday(-10))} – ${formatShortDate(daysFromToday(-8))}: $210`);
+    expect(statement.textContent).toContain('Rex & Bud');
+    expect(statement.textContent).toContain('Total: $590');
+  });
+
+  test('Send Statement texts every finished unbilled stay in one message first, then bills them all together', async () => {
+    const adminCalls = await login(KIM_DOGS);
+    openClientPage('Kim Miller');
+    fireEvent.click(screen.getByText('Send Statement'));
+    await waitFor(() => expect(adminCalls.some(c => c.action === 'billStatement')).toBe(true));
+    const sms = supabase.functions.invoke.mock.calls.find(([fn, o]) => fn === 'send-confirmation' && o.body.type === 'statement')[1].body;
+    expect(sms).toMatchObject({
+      owner_name: 'Kim Miller', owner_phone: '6505551111', final_cost: 590,
+      message_template: DEFAULT_SETTINGS.smsStatement,
+    });
+    expect(sms.billing_breakdown.split('\n')).toHaveLength(2); // not the current or upcoming stay
+    expect(adminCalls.find(c => c.action === 'billStatement').stayIds.sort()).toEqual(['done-1', 'shared-done']);
+    const order = supabase.functions.invoke.mock.calls
+      .map(([fn, o]) => (fn === 'admin-data' ? o.body.action : fn === 'send-confirmation' ? o.body.type : null)).filter(Boolean);
+    expect(order.indexOf('statement')).toBeLessThan(order.indexOf('billStatement'));
+  });
+
+  test('if the statement text fails, nothing is billed', async () => {
+    const adminCalls = await login(KIM_DOGS);
+    const realInvoke = supabase.functions.invoke.getMockImplementation();
+    supabase.functions.invoke.mockImplementation((fn, opts) => (
+      fn === 'send-confirmation' ? Promise.resolve({ data: null, error: { message: 'Twilio down' } }) : realInvoke(fn, opts)
+    ));
+    openClientPage('Kim Miller');
+    fireEvent.click(screen.getByText('Send Statement'));
+    expect(await within(document.querySelector('.client-statement')).findByText('Failed to send. Please try again.')).toBeInTheDocument();
+    expect(adminCalls.some(c => c.action === 'billStatement')).toBe(false);
+  });
+
+  test('a statement awaits payment as one card; Mark Paid sends one thank-you text and pays every stay on it', async () => {
+    const billed = { billed_at: '2026-12-01T00:00:00Z', statement_id: 'st-1' };
+    const dogs = [
+      dog('dog-rex', 'Rex', [
+        stay('done-1', -10, -8, billed),
+        stay('shared-done', -5, -3, { ...billed, estimated_cost: 380, number_of_dogs: 2 }),
+      ]),
+      dog('dog-bud', 'Bud', [stay('shared-done', -5, -3, { ...billed, estimated_cost: 380, number_of_dogs: 2 })]),
+    ];
+    const adminCalls = await login(dogs);
+    const section = document.querySelector('.awaiting-payment-section');
+    expect(section.querySelectorAll('.statement-card')).toHaveLength(1);
+    expect(section.querySelectorAll('.stay-card:not(.statement-card)')).toHaveLength(0);
+    expect(section.querySelector('.feedback-badge')).toHaveTextContent('1');
+    expect(within(section).getByText('Total: $590')).toBeInTheDocument();
+
+    fireEvent.click(within(section).getByText('Mark Paid'));
+    await waitFor(() => expect(adminCalls.some(c => c.action === 'markPaid')).toBe(true));
+    const paidTexts = supabase.functions.invoke.mock.calls.filter(([fn, o]) => fn === 'send-confirmation' && o.body.type === 'paid');
+    expect(paidTexts).toHaveLength(1);
+    expect(paidTexts[0][1].body.dog_name).toBe('Rex & Bud');
+    expect(adminCalls.find(c => c.action === 'markPaid').stayIds.sort()).toEqual(['done-1', 'shared-done']);
+  });
+
+  test('a stay billed on a statement has no Send Billing Text or Mark Paid of its own', async () => {
+    const dogs = [dog('dog-rex', 'Rex', [stay('done-1', -10, -8, { billed_at: '2026-12-01T00:00:00Z', statement_id: 'st-1' })])];
+    await login(dogs);
+    openClientPage('Kim Miller');
+    const card = document.querySelector('.client-stays .stay-card');
+    fireEvent.click(within(card).getByText('View'));
+    expect(within(card).getByText(/Billed on a statement/)).toBeInTheDocument();
+    expect(within(card).queryByText('Send Billing Text')).not.toBeInTheDocument();
+    expect(within(card).queryByText('Mark Paid')).not.toBeInTheDocument();
+  });
+
+  test('the Statement template is on the Messages tab', async () => {
+    await login([]);
+    openAdminTab('Messages');
+    expect(screen.getByDisplayValue(/Statement:/)).toBeInTheDocument();
+  });
+});
+
+describe('buildStatement', () => {
+  test('one line per stay - dog names, dates, amount - plus the total; a cancellation lists its fee', () => {
+    const { lines, total } = buildStatement([
+      { dogNames: ['Rex', 'Bud'], check_in: '2026-12-01', check_out: '2026-12-04', estimated_cost: 420, approval_status: 'approved' },
+      { dogNames: ['Rex'], check_in: '2026-11-20', check_out: '2026-11-20', estimated_cost: 1050.5, approval_status: 'approved' },
+      { dogNames: ['Rex'], check_in: '2026-12-10', check_out: '2026-12-12', estimated_cost: 210, cancellation_fee: 50, approval_status: 'cancelled' },
+    ]);
+    expect(lines).toBe([
+      '• Rex, Nov 20: $1,051',
+      '• Rex & Bud, Dec 1 – Dec 4: $420',
+      '• Rex, cancellation fee (Dec 10 – Dec 12 stay): $50',
+    ].join('\n'));
+    expect(total).toBe(1520.5);
   });
 });

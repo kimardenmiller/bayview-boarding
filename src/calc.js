@@ -370,3 +370,49 @@ export function formatCancellationPolicy(p) {
     : `Free cancellation more than ${p.lateHours} hours before drop-off`;
   return `${early} · ${p.lateFeePercent}% fee within ${p.lateHours} hours · ${p.lastMinuteFeePercent}% fee within ${p.lastMinuteHours} hours`;
 }
+
+// ── Statements (Dec 9, 2026) ────────────────────────────────────────────
+// One text covering all of an owner's unbilled stays (Admin > Clients >
+// Send Statement), plus Awaiting Payment's statement card.
+
+const SHORT_MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+// "2026-12-06" -> "Dec 6"
+export function formatShortDate(iso) {
+  if (!iso) return '';
+  const [, m, d] = iso.split('-').map(Number);
+  return `${SHORT_MONTHS[m - 1]} ${d}`;
+}
+
+function shortDateRange(checkIn, checkOut) {
+  return checkIn === checkOut ? formatShortDate(checkIn) : `${formatShortDate(checkIn)} – ${formatShortDate(checkOut)}`;
+}
+
+// What a stay owes on a statement: a cancelled stay's fee, otherwise
+// its saved cost.
+export function statementAmount(stay) {
+  return Number(stay.approval_status === 'cancelled' ? stay.cancellation_fee : stay.estimated_cost) || 0;
+}
+
+// One statement line per stay: dog names, dates, amount.
+export function statementLine(stay) {
+  const dogs = (stay.dogNames || []).join(' & ');
+  const amount = `$${formatMoney(statementAmount(stay))}`;
+  if (stay.approval_status === 'cancelled') {
+    return `• ${dogs}, cancellation fee (${shortDateRange(stay.check_in, stay.check_out)} stay): ${amount}`;
+  }
+  if (stay.stay_type === 'daycare') {
+    return `• ${dogs}, daycare ${formatShortDate(stay.check_in)}: ${amount}`;
+  }
+  return `• ${dogs}, ${shortDateRange(stay.check_in, stay.check_out)}: ${amount}`;
+}
+
+// { lines, total } for a set of stays, earliest check-in first. `lines`
+// fills the Statement template's {billingBreakdown}.
+export function buildStatement(stays) {
+  const sorted = [...stays].sort((a, b) => a.check_in.localeCompare(b.check_in));
+  return {
+    lines: sorted.map(statementLine).join('\n'),
+    total: sorted.reduce((sum, s) => sum + statementAmount(s), 0),
+  };
+}

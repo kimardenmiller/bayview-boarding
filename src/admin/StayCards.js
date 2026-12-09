@@ -209,7 +209,9 @@ export function RequestCard({ stay: s }) {
   );
 }
 
-export function StayCard({ stay: s }) {
+// `summary` is an optional extra line under the dates (Current shows the
+// pickup time there).
+export function StayCard({ stay: s, summary }) {
   const {
     expandedStayId, setExpandedStayId, editingStayId, setEditingStayId, lists, settings,
     billingFieldFor, costBreakdownFor, sendingBillId, billingSendStatus, markingPaidId, paidStatus,
@@ -220,6 +222,9 @@ export function StayCard({ stay: s }) {
   const { replacedByStayId } = lists;
   const isExpanded = expandedStayId === s.id;
   const isEditing = editingStayId === s.id;
+  // Billed on a statement and not paid yet: it's billed and paid with the
+  // statement (Awaiting Payment), not on its own.
+  const onStatement = !!s.statement_id && !s.paid_at;
   // Computed whenever the card is open, so the math behind the cost is
   // always visible, not only in Edit.
   const breakdown = isExpanded ? costBreakdownFor(s) : null;
@@ -250,9 +255,15 @@ export function StayCard({ stay: s }) {
         </button>
       </div>
       <div className="stay-meta">{formatDate(s.check_in)} – {formatDate(s.check_out)}</div>
+      {summary && <div className="stay-meta">{summary}</div>}
       {isExpanded && (
         <div style={{ marginTop: 8 }}>
           <div className="stay-meta">{s.ownerPhone}</div>
+          {onStatement && (
+            <div className="stay-meta" style={{ color: '#B7791F' }}>
+              Billed on a statement - mark it paid from the statement in Awaiting Payment.
+            </div>
+          )}
           {s.approval_status === 'denied' && s.denial_reason && (
             <div className="stay-notes">Reason given: "{s.denial_reason}"</div>
           )}
@@ -303,7 +314,7 @@ export function StayCard({ stay: s }) {
           ) : (
             <EditFields stay={s} showRates breakdown={breakdown} />
           )}
-          {cancellationFeeOwed(s) && !s.paid_at && (
+          {cancellationFeeOwed(s) && !s.paid_at && !onStatement && (
             <div style={{ display: 'flex', gap: 8, alignItems: 'center', marginTop: 8, flexWrap: 'wrap' }}>
               <button className="btn-primary" style={smallBtn} disabled={sendingBillId === s.id} onClick={() => sendCancellationFee(s)}>
                 {sendingBillId === s.id ? 'Sending...' : s.billed_at ? 'Resend Fee Text' : 'Send Fee Text'}
@@ -343,10 +354,12 @@ export function StayCard({ stay: s }) {
                   Edit
                 </button>
               )}
-              <button className="btn-primary" style={smallBtn} disabled={sendingBillId === s.id} onClick={() => sendBill(s)}>
-                {sendingBillId === s.id ? 'Sending...' : 'Send Billing Text'}
-              </button>
-              {s.billed_at && (
+              {!onStatement && (
+                <button className="btn-primary" style={smallBtn} disabled={sendingBillId === s.id} onClick={() => sendBill(s)}>
+                  {sendingBillId === s.id ? 'Sending...' : 'Send Billing Text'}
+                </button>
+              )}
+              {s.billed_at && !onStatement && (
                 <button
                   className="btn-primary"
                   style={{ ...smallBtn, background: '#7D9B76' }}

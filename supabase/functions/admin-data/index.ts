@@ -54,7 +54,7 @@ interface RawDog {
   id: string; name: string; breed: string; dob: string | null;
   spay_neuter: string | null; aggression_history: string | null; aggression_detail: string | null;
   health_concerns: string | null; health_detail: string | null;
-  owner: { name: string; phone: string; email: string } | null;
+  owner: { id: string; name: string; phone: string; email: string; vet_name: string | null } | null;
   stay_dogs: RawStayLink[];
 }
 
@@ -74,7 +74,7 @@ function shapeDog(d: RawDog) {
 }
 
 const DOGS_SELECT =
-  "id, name, breed, dob, spay_neuter, aggression_history, aggression_detail, health_concerns, health_detail, owner:owners(name, phone, email), stay_dogs(name, breed, dob, spay_neuter, aggression_history, aggression_detail, health_concerns, health_detail, photo_paths, stay:stays(id, check_in, check_out, drop_time, pickup_time, notes, estimated_cost, number_of_dogs, submitted_at, waiver_snapshot, billed_at, paid_at, approval_status, approved_at, denied_at, denial_reason, replaces_stay_id, cancelled_at, cancelled_by, cancellation_fee, cancellation_fee_waived_at))";
+  "id, name, breed, dob, spay_neuter, aggression_history, aggression_detail, health_concerns, health_detail, owner:owners(id, name, phone, email, vet_name), stay_dogs(name, breed, dob, spay_neuter, aggression_history, aggression_detail, health_concerns, health_detail, photo_paths, stay:stays(id, check_in, check_out, drop_time, pickup_time, notes, estimated_cost, number_of_dogs, submitted_at, waiver_snapshot, billed_at, paid_at, approval_status, approved_at, denied_at, denial_reason, replaces_stay_id, cancelled_at, cancelled_by, cancellation_fee, cancellation_fee_waived_at, statement_id))";
 
 const DOG_PHOTOS_BUCKET = "dog-photos";
 // A dog photo's Storage bucket is private (see the Sept 21, 2026
@@ -260,11 +260,13 @@ export async function handleRequest(req: Request): Promise<Response> {
 
   try {
     const body = await req.json();
-    const { password, action, stayId, checkIn, checkOut, dropTime, pickupTime, estimatedCost, denialReason, cancellationFee } = body as {
-      password?: string; action?: string; stayId?: string;
+    const { password, action, stayId, stayIds, checkIn, checkOut, dropTime, pickupTime, estimatedCost, denialReason, cancellationFee } = body as {
+      password?: string; action?: string; stayId?: string; stayIds?: unknown;
       checkIn?: string; checkOut?: string; dropTime?: string | null; pickupTime?: string | null;
       estimatedCost?: number; denialReason?: string | null; cancellationFee?: unknown;
     };
+    // A list of stay ids (billStatement, markPaid for a statement).
+    const idList = Array.isArray(stayIds) ? stayIds.filter((v): v is string => typeof v === "string" && !!v) : [];
 
     if (password !== ADMIN_PASSWORD) {
       return json({ error: "Incorrect password" }, 401);
@@ -597,15 +599,41 @@ export async function handleRequest(req: Request): Promise<Response> {
         .update({ cancellation_fee_waived_at: new Date().toISOString() })
         .eq("id", stayId).eq("approval_status", "cancelled");
       if (updateErr) throw updateErr;
+    } else if (action === "billStatement") {
+      // One statement text covering several of an owner's unbilled stays
+      // (Dec 9, 2026). The text goes out client-side FIRST; this then
+      // marks every stay in it billed, all stamped with one shared
+      // statement_id so Awaiting Payment can show them as one statement
+      // and Mark Paid can pay them together.
+      if (idList.length === 0) return json({ error: "stayIds is required" }, 400);
+      const { data: rows, error: rowsErr } = await supabase.from("stays")
+        .select("id, owner_id, approval_status, billed_at, cancellation_fee, cancellation_fee_waived_at")
+        .in("id", idList);
+      if (rowsErr) throw rowsErr;
+      const found = (rows ?? []) as {
+        id: string; owner_id: string; approval_status: string; billed_at: string | null;
+        cancellation_fee: number | null; cancellation_fee_waived_at: string | null;
+      }[];
+      const billable = (r: typeof found[number]) => !r.billed_at && (
+        r.approval_status === "approved" ||
+        (r.approval_status === "cancelled" && Number(r.cancellation_fee) > 0 && !r.cancellation_fee_waived_at)
+      );
+      if (found.length !== new Set(idList).size || new Set(found.map((r) => r.owner_id)).size !== 1 || !found.every(billable)) {
+        return json({ error: "These stays can't go on one statement - they may belong to different owners or already be billed. Refresh and check." }, 409);
+      }
+      const { error: updateErr } = await supabase.from("stays")
+        .update({ billed_at: new Date().toISOString(), statement_id: crypto.randomUUID() })
+        .in("id", idList).is("billed_at", null);
+      if (updateErr) throw updateErr;
     } else if (action === "markPaid") {
       // Just a status flip (Sept 21, 2026; a thank-you/review-request text
       // was added Sept 30, 2026, but it's sent client-side FIRST, same
       // "text actually went out" ordering as billStay/approveStay/
       // denyStay - this function still only ever touches paid_at).
-      if (!stayId) return json({ error: "stayId is required" }, 400);
-      const { error: updateErr } = await supabase.from("stays")
-        .update({ paid_at: new Date().toISOString() })
-        .eq("id", stayId);
+      // stayIds (Dec 9, 2026) pays every stay on a statement at once.
+      if (!stayId && idList.length === 0) return json({ error: "stayId is required" }, 400);
+      const paid = supabase.from("stays").update({ paid_at: new Date().toISOString() });
+      const { error: updateErr } = await (stayId ? paid.eq("id", stayId) : paid.in("id", idList));
       if (updateErr) throw updateErr;
     } else if (action) {
       return json({ error: `Unknown action: ${action}` }, 400);

@@ -618,6 +618,9 @@ export default function App() {
           paid: data.smsPaid ?? DEFAULT_SMS_TEMPLATES.paid,
           cancelled: data.smsCancelled ?? DEFAULT_SMS_TEMPLATES.cancelled,
           cancellationFee: data.smsCancellationFee ?? DEFAULT_SMS_TEMPLATES.cancellationFee,
+          // Admin-only templates: never in this public read, so always
+          // the default here - admin sign-in loads the real one.
+          statement: data.smsStatement ?? DEFAULT_SMS_TEMPLATES.statement,
         });
       }
       if (data.smsFooter) setSmsFooter(data.smsFooter);

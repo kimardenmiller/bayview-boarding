@@ -70,6 +70,7 @@ interface SettingsRow {
   primary_manager_phone?: string;
   secondary_manager_phone?: string;
   default_broadcast_message?: string;
+  sms_statement?: string;
 }
 
 // Public columns only - every visitor's browser fetches these to build
@@ -81,7 +82,9 @@ interface SettingsRow {
 // numbers those placeholders get filled with.
 const PUBLIC_COLUMNS =
   "day_rate, minimum_stay, multi_dog_discount, holiday_upcharge, vets, packing_list, sms_confirmation, sms_reminder, sms_billing, sms_pickup_reminder, sms_pickup_soon, sms_footer, sms_request_received, sms_denied, sms_paid, sms_cancelled, sms_cancellation_fee, cancellation_policy, about_photos";
-const ADMIN_ONLY_COLUMNS = "primary_manager_phone, secondary_manager_phone, default_broadcast_message";
+// sms_statement (Dec 9, 2026) is admin-only too: only the admin panel
+// ever sends a statement, so a public read has no use for it.
+const ADMIN_ONLY_COLUMNS = "primary_manager_phone, secondary_manager_phone, default_broadcast_message, sms_statement";
 const ADMIN_COLUMNS = `${PUBLIC_COLUMNS}, ${ADMIN_ONLY_COLUMNS}`;
 
 function toClientShape(row: SettingsRow) {
@@ -113,6 +116,7 @@ function toClientShape(row: SettingsRow) {
   if (row.primary_manager_phone !== undefined) shape.primaryManagerPhone = row.primary_manager_phone;
   if (row.secondary_manager_phone !== undefined) shape.secondaryManagerPhone = row.secondary_manager_phone;
   if (row.default_broadcast_message !== undefined) shape.defaultBroadcastMessage = row.default_broadcast_message;
+  if (row.sms_statement !== undefined) shape.smsStatement = row.sms_statement;
   return shape;
 }
 
@@ -139,6 +143,7 @@ interface UpdatesInput {
   primaryManagerPhone?: string;
   secondaryManagerPhone?: string;
   defaultBroadcastMessage?: string;
+  smsStatement?: string;
 }
 
 // Shared by vets/packingList - both are "non-empty list of non-blank,
@@ -251,6 +256,9 @@ function validateUpdates(updates: UpdatesInput): string[] {
   if (updates.smsCancellationFee !== undefined && !updates.smsCancellationFee?.trim()) {
     errors.push("smsCancellationFee must not be blank");
   }
+  if (updates.smsStatement !== undefined && !updates.smsStatement?.trim()) {
+    errors.push("smsStatement must not be blank");
+  }
   if (updates.cancellationPolicy !== undefined) {
     errors.push(...validateCancellationPolicy(updates.cancellationPolicy));
   }
@@ -315,6 +323,7 @@ export async function handleRequest(req: Request): Promise<Response> {
       if (updates.smsPaid !== undefined) patch.sms_paid = updates.smsPaid.trim();
       if (updates.smsCancelled !== undefined) patch.sms_cancelled = updates.smsCancelled.trim();
       if (updates.smsCancellationFee !== undefined) patch.sms_cancellation_fee = updates.smsCancellationFee.trim();
+      if (updates.smsStatement !== undefined) patch.sms_statement = updates.smsStatement.trim();
       if (updates.cancellationPolicy !== undefined) {
         const { lateHours, lastMinuteHours, earlyFeePercent, lateFeePercent, lastMinuteFeePercent } = updates.cancellationPolicy;
         patch.cancellation_policy = { lateHours, lastMinuteHours, earlyFeePercent, lateFeePercent, lastMinuteFeePercent };

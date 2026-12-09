@@ -1,11 +1,14 @@
 // Builds every admin stay list from admin-data's dog tree (Dec 9, 2026 -
-// split out of AdminPanel.js for the tabbed redesign, logic unchanged).
+// split out of AdminPanel.js for the tabbed redesign; Current, Upcoming,
+// statements and Clients added the same day).
 // Pure: no React, no network - every tab reads the same result through
 // the AdminData provider.
 //
 // admin-data returns dogs (each with its own `stays` array), so a shared
 // multi-dog booking appears once per dog. Every list here dedupes by stay
 // id, collecting each dog's name and frozen per-stay snapshot (perDog).
+
+import { buildStatement, todayISO } from '../calc';
 
 // A cancelled stay either owes a fee or doesn't: none was charged, it was
 // waived, or it's been paid. Only an owed one shows up in Unbilled
@@ -25,8 +28,13 @@ export function perDogEntryFor(d, s) {
   };
 }
 
+// A client's key: their owner id, or phone for an older response.
+export function ownerKeyOf(owner) {
+  return owner?.id || owner?.phone || null;
+}
+
 // Every stay matching `keep`, deduped by stay id, as the card-ready shape
-// (stay fields + dogNames + perDog + ownerName/ownerPhone).
+// (stay fields + dogNames + perDog + ownerName/ownerPhone/ownerKey).
 function collectStays(dogs, keep) {
   const byId = new Map();
   dogs.forEach(d => {
@@ -39,7 +47,7 @@ function collectStays(dogs, keep) {
       } else {
         byId.set(s.id, {
           ...s, dogNames: [d.name], perDog: [perDogEntryFor(d, s)],
-          ownerName: d.owner?.name, ownerPhone: d.owner?.phone,
+          ownerName: d.owner?.name, ownerPhone: d.owner?.phone, ownerKey: ownerKeyOf(d.owner),
         });
       }
     });
@@ -48,8 +56,10 @@ function collectStays(dogs, keep) {
 }
 
 const byCheckIn = (a, b) => a.check_in.localeCompare(b.check_in);
+const newestFirst = (a, b) => b.check_in.localeCompare(a.check_in);
 
-export function buildStayLists(dogs) {
+// `today` is a local YYYY-MM-DD (calc.js todayISO), passed in for tests.
+export function buildStayLists(dogs, today = todayISO()) {
   // Requests: never-decided stays, earliest check-in first.
   const pendingRequests = collectStays(dogs, s => s.approval_status === 'pending').sort(byCheckIn);
 
@@ -63,48 +73,92 @@ export function buildStayLists(dogs) {
     if (s.replaces_stay_id && s.approval_status === 'approved') replacedByStayId.set(s.replaces_stay_id, s);
   }));
 
-  // Unbilled: approved but never billed (any date), plus owed
-  // cancellation fees not yet billed.
-  const unbilledStays = collectStays(dogs, s =>
-    (s.approval_status === 'approved' || cancellationFeeOwed(s)) && !s.billed_at
+  // Current: dogs here now (checked in today or earlier, checking out
+  // today or later), soonest pickup first. Upcoming: approved, not
+  // started yet. Neither is unbilled, so neither goes on a statement.
+  const currentStays = collectStays(dogs, s =>
+    s.approval_status === 'approved' && s.check_in <= today && s.check_out >= today
+  ).sort((a, b) => a.check_out.localeCompare(b.check_out) || (a.pickup_time || '').localeCompare(b.pickup_time || ''));
+  const upcomingStays = collectStays(dogs, s =>
+    s.approval_status === 'approved' && s.check_in > today
   ).sort(byCheckIn);
 
-  // Awaiting Payment: billed but not yet marked paid.
-  const awaitingPaymentStays = collectStays(dogs, s =>
+  // Unbilled (Dec 9, 2026 - finished stays only, no longer any date):
+  // approved stays that checked out before today and were never billed,
+  // plus owed cancellation fees not yet billed.
+  const unbilledStays = collectStays(dogs, s => !s.billed_at && (
+    (s.approval_status === 'approved' && s.check_out < today) || cancellationFeeOwed(s)
+  )).sort(byCheckIn);
+
+  // Awaiting Payment: billed but not yet marked paid. Stays billed on
+  // one statement are grouped into one statement entry, paid together.
+  const awaiting = collectStays(dogs, s =>
     (s.approval_status === 'approved' || cancellationFeeOwed(s)) && s.billed_at && !s.paid_at
   ).sort(byCheckIn);
+  const awaitingPaymentStays = awaiting.filter(s => !s.statement_id);
+  const statementsById = new Map();
+  awaiting.filter(s => s.statement_id).forEach(s => {
+    if (!statementsById.has(s.statement_id)) {
+      statementsById.set(s.statement_id, {
+        statementId: s.statement_id, ownerName: s.ownerName, ownerPhone: s.ownerPhone, ownerKey: s.ownerKey,
+        billedAt: s.billed_at, stays: [],
+      });
+    }
+    statementsById.get(s.statement_id).stays.push(s);
+  });
+  const awaitingStatements = Array.from(statementsById.values()).map(st => ({ ...st, ...buildStatement(st.stays) }));
 
   // Past Stays: paid stays, denied requests, and settled cancellations,
-  // grouped by owner (one row per owner, newest stay first).
-  const pastStaysByOwnerPhone = new Map();
-  dogs.forEach(d => {
-    const phone = d.owner?.phone;
-    if (!phone) return;
-    (d.stays || []).forEach(s => {
-      const isPaid = s.approval_status === 'approved' && s.billed_at && s.paid_at;
-      const isDenied = s.approval_status === 'denied';
-      const isSettledCancellation = s.approval_status === 'cancelled' && (!cancellationFeeOwed(s) || s.paid_at);
-      if (!isPaid && !isDenied && !isSettledCancellation) return;
-      if (!pastStaysByOwnerPhone.has(phone)) {
-        pastStaysByOwnerPhone.set(phone, { ownerName: d.owner?.name, ownerPhone: phone, staysById: new Map() });
-      }
-      const perDogEntry = perDogEntryFor(d, s);
-      const owner = pastStaysByOwnerPhone.get(phone);
-      if (owner.staysById.has(s.id)) {
-        const existing = owner.staysById.get(s.id);
-        existing.dogNames.push(d.name);
-        existing.perDog.push(perDogEntry);
-      } else {
-        owner.staysById.set(s.id, { ...s, dogNames: [d.name], perDog: [perDogEntry], ownerName: d.owner?.name, ownerPhone: phone });
-      }
-    });
+  // grouped by owner (one row per owner, newest stay first). A row opens
+  // that owner's page in Clients.
+  const isPast = s => {
+    const isPaid = s.approval_status === 'approved' && s.billed_at && s.paid_at;
+    const isDenied = s.approval_status === 'denied';
+    const isSettledCancellation = s.approval_status === 'cancelled' && (!cancellationFeeOwed(s) || s.paid_at);
+    return isPaid || isDenied || isSettledCancellation;
+  };
+  const pastByOwner = new Map();
+  collectStays(dogs, isPast).forEach(s => {
+    if (!s.ownerKey) return;
+    if (!pastByOwner.has(s.ownerKey)) {
+      pastByOwner.set(s.ownerKey, { ownerKey: s.ownerKey, ownerName: s.ownerName, ownerPhone: s.ownerPhone, stays: [] });
+    }
+    pastByOwner.get(s.ownerKey).stays.push(s);
   });
-  const pastStaysOwners = Array.from(pastStaysByOwnerPhone.values()).map(o => ({
-    ownerName: o.ownerName,
-    ownerPhone: o.ownerPhone,
-    dogNames: [...new Set(Array.from(o.staysById.values()).flatMap(s => s.dogNames))],
-    stays: Array.from(o.staysById.values()).sort((a, b) => b.check_in.localeCompare(a.check_in)),
+  const pastStaysOwners = Array.from(pastByOwner.values()).map(o => ({
+    ...o,
+    dogNames: [...new Set(o.stays.flatMap(s => s.dogNames))],
+    stays: o.stays.sort(newestFirst),
   }));
 
-  return { pendingRequests, stayById, replacedByStayId, unbilledStays, awaitingPaymentStays, pastStaysOwners };
+  // Clients: every owner with a dog on file, with their dogs' current
+  // profiles and every stay of theirs (newest first).
+  const clientsByKey = new Map();
+  dogs.forEach(d => {
+    const key = ownerKeyOf(d.owner);
+    if (!key) return;
+    if (!clientsByKey.has(key)) {
+      clientsByKey.set(key, {
+        key, id: d.owner.id || null, name: d.owner.name, phone: d.owner.phone,
+        email: d.owner.email, vetName: d.owner.vet_name, dogs: [], dogRecords: [],
+      });
+    }
+    const c = clientsByKey.get(key);
+    c.dogs.push({
+      id: d.id, name: d.name, breed: d.breed, dob: d.dob, spay_neuter: d.spay_neuter,
+      aggression_history: d.aggression_history, aggression_detail: d.aggression_detail,
+      health_concerns: d.health_concerns, health_detail: d.health_detail,
+    });
+    c.dogRecords.push(d);
+  });
+  const clients = Array.from(clientsByKey.values()).map(({ dogRecords, ...c }) => ({
+    ...c,
+    stays: collectStays(dogRecords, () => true).sort(newestFirst),
+    unbilled: unbilledStays.filter(s => s.ownerKey === c.key),
+  })).sort((a, b) => (a.name || '').localeCompare(b.name || ''));
+
+  return {
+    pendingRequests, stayById, replacedByStayId, currentStays, upcomingStays,
+    unbilledStays, awaitingPaymentStays, awaitingStatements, pastStaysOwners, clients,
+  };
 }

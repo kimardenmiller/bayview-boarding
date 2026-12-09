@@ -326,6 +326,38 @@ Deno.test('with no message_template, type pickup_soon: builds the 2-hour "pickup
   }
 });
 
+Deno.test('with no message_template, type statement: lists every stay, one total, then the payment line (Dec 9, 2026)', async () => {
+  const stub = stubEnvironment();
+  try {
+    await handleRequest(sendRequest({
+      type: 'statement', owner_name: 'Kim Miller', owner_phone: '4155550199', dog_name: 'Rex & Bud',
+      final_cost: 525, billing_breakdown: '• Rex & Bud, Dec 1 – Dec 4: $420\n• Rex, daycare Dec 6: $105',
+    }));
+    assertEquals(
+      stub.calls[0].body,
+      `Hi Kim! Thank you for visiting Bayview Boarding. Here is your statement for all stays not yet billed:\n• Rex & Bud, Dec 1 – Dec 4: $420\n• Rex, daycare Dec 6: $105\nTotal: $525\nYou can make payment on Venmo @Kim-Miller or Zelle @(650) 302-0731. Please leave us a review: https://g.page/r/CX9YK-LEWX_nEAI/review\n— Kim & Estee\n\n${FILLED_FOOTER}`,
+    );
+  } finally {
+    stub.restore();
+  }
+});
+
+Deno.test('with no message_template, type daycare_billing: names the daycare day (Dec 9, 2026)', async () => {
+  const stub = stubEnvironment();
+  try {
+    await handleRequest(sendRequest({
+      type: 'daycare_billing', owner_name: 'Kim Miller', owner_phone: '4155550199', dog_name: 'Rex',
+      check_in: '2026-12-08', final_cost: 55, billing_breakdown: '$55/day × 1 dog = $55',
+    }));
+    assertEquals(
+      stub.calls[0].body,
+      `Hi Kim! Thank you for bringing Rex to daycare at Bayview Boarding on Tue, Dec 8. Here's your billing detail:\n$55/day × 1 dog = $55\nTotal: $55\nYou can make payment on Venmo @Kim-Miller or Zelle @(650) 302-0731. Please leave us a review: https://g.page/r/CX9YK-LEWX_nEAI/review\n— Kim & Estee\n\n${FILLED_FOOTER}`,
+    );
+  } finally {
+    stub.restore();
+  }
+});
+
 Deno.test('with a message_template: fills {pickupDate}/{pickupTime} for a pickup send', async () => {
   const stub = stubEnvironment();
   try {
