@@ -32,6 +32,7 @@ function stubBackend(
       if (op === 'eq' && actual !== value) return false;
       if (op === 'gt' && !(actual > value)) return false;
       if (op === 'gte' && !(actual >= value)) return false;
+      if (op === 'neq' && actual === value) return false;
     }
     return true;
   }
@@ -603,6 +604,28 @@ Deno.test("updateOwner saves the client's email and vet (not name or phone)", as
     assertEquals(saved.phone, '4155550199');
     assertEquals((await handleRequest(post({ action: 'updateOwner', token, owner: { email: 'not-an-email', vetName: 'Bay Vet' } }))).status, 400);
     assertEquals((await handleRequest(post({ action: 'updateOwner', token: 'bogus', owner: { email: 'a@b.co' } }))).status, 401);
+  } finally {
+    stub.restore();
+  }
+});
+
+// ── Daycare (Dec 9, 2026) ───────────────────────────────────────────────────
+Deno.test('a daycare day never appears in My Stays and cannot be cancelled from it', async () => {
+  const { token, row } = await sessionFor(OWNER.id);
+  const stub = stubBackend({
+    owners: [OWNER], portal_sessions: [row], settings: [SETTINGS_ROW],
+    stays: [
+      stayRow('boarding', 'approved', { stay_type: 'boarding' }),
+      stayRow('older', 'approved'), // from before stay_type existed
+      stayRow('daycare', 'approved', { stay_type: 'daycare' }),
+    ],
+  }, { hours: { boarding: 100, older: 100, daycare: 100 } });
+  try {
+    const data = await (await handleRequest(post({ action: 'stays', token }))).json();
+    assertEquals(data.stays.map((s: Row) => s.id).sort(), ['boarding', 'older']);
+    const res = await handleRequest(post({ action: 'cancel', token, stayId: 'daycare', expectedFee: 0 }));
+    assertEquals(res.status, 404);
+    assertEquals(stub.tables.stays.find((s) => s.id === 'daycare')!.approval_status, 'approved');
   } finally {
     stub.restore();
   }

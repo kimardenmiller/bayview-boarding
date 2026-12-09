@@ -255,7 +255,8 @@ async function listStays(supabase: Supabase, token: unknown): Promise<Response> 
 async function portalPayload(supabase: Supabase, ownerId: string) {
   const [{ data: owners, error: ownerError }, { data: stays, error: staysError }, { data: dogs, error: dogsError }] = await Promise.all([
     supabase.from("owners").select("name, phone, email, vet_name").eq("id", ownerId).limit(1),
-    supabase.from("stays").select(STAYS_SELECT).eq("owner_id", ownerId).order("check_in", { ascending: false }),
+    // Daycare (Dec 9, 2026) is admin-only and never shown here.
+    supabase.from("stays").select(STAYS_SELECT).eq("owner_id", ownerId).neq("stay_type", "daycare").order("check_in", { ascending: false }),
     supabase.from("dogs").select(DOGS_SELECT).eq("owner_id", ownerId).order("name"),
   ]);
   if (ownerError) throw ownerError;
@@ -406,10 +407,10 @@ async function cancelStay(supabase: Supabase, token: unknown, stayId: unknown, e
   const { data: rows, error } = await supabase
     .from("stays")
     .select("id, approval_status, estimated_cost, check_in, check_out, calendar_allday_event_id, calendar_dropoff_event_id, calendar_pickup_event_id, owners(name, phone), stay_dogs(name)")
-    .eq("id", stayId).eq("owner_id", ownerId).limit(1);
+    .eq("id", stayId).eq("owner_id", ownerId).neq("stay_type", "daycare").limit(1);
   if (error) throw error;
   const stay = rows?.[0];
-  // Someone else's stay looks exactly like a missing one.
+  // Someone else's stay (or a daycare day) looks exactly like a missing one.
   if (!stay) return json({ error: "Stay not found." }, 404);
 
   const { policy, template } = await loadPolicyAndTemplate(supabase);

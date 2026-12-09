@@ -1,7 +1,7 @@
 import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import App from './App';
-import { formatDate, calcAge, calcCost, calcCostBreakdown, formatCostBreakdownText, isHolidayNight, getHolidayWindows, todayISO, formatMoney, isoFromLocalDate, formatTime12h, groupPortalStays, formatCancellationPolicy, policyCancellationFee, buildStatement, formatShortDate } from './calc';
+import { formatDate, calcAge, calcCost, calcCostBreakdown, formatCostBreakdownText, isHolidayNight, getHolidayWindows, todayISO, formatMoney, isoFromLocalDate, formatTime12h, groupPortalStays, formatCancellationPolicy, policyCancellationFee, buildStatement, formatShortDate, calcDaycareCost, formatDaycareBreakdownText } from './calc';
 import { supabase } from './supabase';
 import { SETTINGS } from './settings';
 
@@ -63,6 +63,8 @@ const DEFAULT_SETTINGS = {
   smsCancelled: 'Hi {firstName}! Cancelled {dogName}.{cancellationFeeNote}',
   smsCancellationFee: 'Hi {firstName}! Fee for {dogName}: ${finalCost}.',
   smsStatement: 'Hi {firstName}! Statement:\n{billingBreakdown}\nTotal: ${finalCost}',
+  daycareRate: 55,
+  smsDaycareBilling: 'Hi {firstName}! Daycare {dropDate}:\n{billingBreakdown}\nTotal: ${finalCost}',
   cancellationPolicy: { lateHours: 72, lastMinuteHours: 24, earlyFeePercent: 0, lateFeePercent: 50, lastMinuteFeePercent: 75 },
   primaryManagerPhone: '4155550101',
   secondaryManagerPhone: '4155550102',
@@ -4570,5 +4572,140 @@ describe('buildStatement', () => {
       '• Rex, cancellation fee (Dec 10 – Dec 12 stay): $50',
     ].join('\n'));
     expect(total).toBe(1520.5);
+  });
+});
+
+// ── Admin: daycare (Dec 9, 2026) ─────────────────────────────────────────────
+describe('Admin — daycare', () => {
+  const owner = (extra) => ({ id: 'owner-kim', name: 'Kim Miller', phone: '6505551111', email: 'kim@test.com', vet_name: null, daycare_enabled: false, daycare_rate: null, ...extra });
+  const dog = (o, stays = []) => ({
+    id: 'dog-rex', name: 'Rex', breed: 'Labrador', dob: null, spay_neuter: 'yes',
+    aggression_history: 'no', aggression_detail: '', health_concerns: 'no', health_detail: '', owner: o, stays,
+  });
+  const signedStay = {
+    id: 'stay-signed', check_in: '2026-06-01', check_out: '2026-06-03', drop_time: '09:00:00', pickup_time: '17:00:00',
+    estimated_cost: 210, number_of_dogs: 1, submitted_at: '2026-05-30T00:00:00Z', approval_status: 'approved',
+    billed_at: '2026-06-04T00:00:00Z', paid_at: '2026-06-04T00:00:00Z', stay_type: 'boarding',
+    waiver_snapshot: [{ title: 'Risks & Releases', body: 'Signed waiver text.' }],
+  };
+  const daycareStay = (extra) => ({
+    id: 'stay-daycare', check_in: daysFromToday(-2), check_out: daysFromToday(-2), drop_time: '08:00:00', pickup_time: '17:00:00',
+    estimated_cost: 50, day_rate: 50, number_of_dogs: 1, submitted_at: '2026-01-01T00:00:00Z', approval_status: 'approved',
+    billed_at: null, paid_at: null, stay_type: 'daycare', waiver_stay_id: 'stay-signed', ...extra,
+  });
+
+  async function login(dogs) {
+    const adminCalls = [];
+    mockInvokeDefaults({
+      'admin-data': async (opts) => {
+        adminCalls.push(opts.body);
+        return { data: { dogs, totalStays: 1 }, error: null };
+      },
+    });
+    goToAdminUrl();
+    render(<App />);
+    await userEvent.type(await screen.findByPlaceholderText('Password'), 'correct-password');
+    fireEvent.click(screen.getByText('Sign In'));
+    await screen.findByText('Bayview Boarding — Admin');
+    return adminCalls;
+  }
+
+  function openClientPage() {
+    openAdminTab('Clients');
+    fireEvent.click(within(document.querySelector('.clients-section')).getByText('Kim Miller'));
+    return within(document.querySelector('.client-daycare'));
+  }
+
+  test('the Pricing tab has the daycare day rate, loaded from the saved settings, and saves it', async () => {
+    await login([]);
+    openAdminTab('Pricing');
+    const input = screen.getByLabelText('Daycare day rate');
+    expect(input.value).toBe('55');
+    fireEvent.change(input, { target: { value: '60' } });
+    fireEvent.click(within(document.querySelector('.daycare-rate-editor')).getByText('Save'));
+    await waitFor(() => expect(supabase.functions.invoke).toHaveBeenCalledWith('settings', {
+      body: { password: 'correct-password', updates: { daycareRate: 60 } },
+    }));
+  });
+
+  test('daycare is off by default: the switch is unchecked, the note shows, and there is no Book daycare button; turning it on saves', async () => {
+    const adminCalls = await login([dog(owner(), [signedStay])]);
+    const box = openClientPage();
+    const toggle = box.getByLabelText('Daycare enabled');
+    expect(toggle).not.toBeChecked();
+    expect(box.getByText('Off for every owner unless you turn it on. Owners never see daycare in My Stays. Only admins can book it.')).toBeInTheDocument();
+    expect(box.queryByText('Book daycare (admin only)')).not.toBeInTheDocument();
+    expect(box.getByText(/Daycare rate: \$55\/day \(default\)/)).toBeInTheDocument();
+    fireEvent.click(toggle);
+    await waitFor(() => expect(adminCalls.find(c => c.action === 'setOwnerDaycare')).toMatchObject({ ownerId: 'owner-kim', daycareEnabled: true }));
+  });
+
+  test('a per-client rate overrides the default and is saved from the owner page', async () => {
+    const adminCalls = await login([dog(owner({ daycare_enabled: true, daycare_rate: 45 }), [signedStay])]);
+    const box = openClientPage();
+    expect(box.getByText(/Daycare rate: \$45\/day \(their own rate\)/)).toBeInTheDocument();
+    fireEvent.change(box.getByLabelText('Their daycare rate'), { target: { value: '' } });
+    fireEvent.click(box.getByText('Save Rate'));
+    await waitFor(() => expect(adminCalls.find(c => c.action === 'setOwnerDaycare')).toMatchObject({ daycareRate: null }));
+  });
+
+  test('with daycare on, Book daycare books one day for the chosen dogs, with no text sent', async () => {
+    const adminCalls = await login([dog(owner({ daycare_enabled: true }), [signedStay])]);
+    const box = openClientPage();
+    fireEvent.click(box.getByText('Book daycare (admin only)'));
+    fireEvent.change(box.getByLabelText('Daycare date'), { target: { value: '2026-12-20' } });
+    fireEvent.change(box.getByLabelText('Daycare end time'), { target: { value: '16:00' } });
+    expect(box.getByText(/= \$55 · No text is sent\./)).toBeInTheDocument();
+    fireEvent.click(box.getByText('Book Daycare'));
+    await waitFor(() => expect(adminCalls.find(c => c.action === 'bookDaycare')).toMatchObject({
+      ownerId: 'owner-kim', dogIds: ['dog-rex'], date: '2026-12-20', dropTime: '08:00', pickupTime: '16:00',
+    }));
+    expect(supabase.functions.invoke).not.toHaveBeenCalledWith('send-confirmation', expect.anything());
+  });
+
+  test('a daycare day shows a Daycare label, one date, its saved rate and its waiver; Send Billing Text uses the Daycare Billing template at that rate', async () => {
+    await login([dog(owner({ daycare_enabled: true }), [daycareStay(), signedStay])]);
+    const card = document.querySelector('.unbilled-section .stay-card');
+    expect(within(card).getByText('Daycare')).toBeInTheDocument();
+    expect(card.textContent).not.toContain(' – '); // one date, not a range
+    fireEvent.click(within(card).getByText('View'));
+    expect(within(card).getByText(/Daycare: \$50\/day × 1st dog = \$50/)).toBeInTheDocument(); // saved rate, not today's $55
+    expect(within(card).getByText(/Booked by admin · Waiver: signed with their 06\/01\/2026 – 06\/03\/2026 stay/)).toBeInTheDocument();
+
+    fireEvent.click(within(card).getByText('Send Billing Text'));
+    await waitFor(() => expect(supabase.functions.invoke).toHaveBeenCalledWith('send-confirmation', {
+      body: expect.objectContaining({
+        type: 'daycare_billing', dog_name: 'Rex', final_cost: 50, check_in: daysFromToday(-2),
+        message_template: DEFAULT_SETTINGS.smsDaycareBilling,
+        billing_breakdown: 'Daycare: $50/day × 1st dog = $50',
+      }),
+    }));
+  });
+
+  test('Recalculate on a daycare day uses the rate saved on it, never the current default', async () => {
+    await login([dog(owner({ daycare_enabled: true }), [daycareStay({ estimated_cost: 999 }), signedStay])]);
+    const card = document.querySelector('.unbilled-section .stay-card');
+    fireEvent.click(within(card).getByText('View'));
+    fireEvent.click(within(card).getByText('Edit'));
+    expect(within(card).getByText('Date')).toBeInTheDocument();
+    expect(within(card).queryByText('Check-out')).not.toBeInTheDocument();
+    fireEvent.click(within(card).getByText('Recalculate'));
+    expect(within(card).getByDisplayValue('50.00')).toBeInTheDocument();
+  });
+
+  test('the Daycare Billing template is on the Messages tab', async () => {
+    await login([]);
+    openAdminTab('Messages');
+    expect(screen.getByDisplayValue(/Daycare \{dropDate\}/)).toBeInTheDocument();
+  });
+});
+
+describe('daycare cost', () => {
+  test('the day rate for the 1st dog plus each additional dog at the multi-dog discount', () => {
+    expect(calcDaycareCost(55, 1, 0.1).total).toBe(55);
+    expect(calcDaycareCost(55, 2, 0.1).total).toBe(104.5);
+    expect(formatDaycareBreakdownText(calcDaycareCost(55, 2, 0.1), 0.1)).toBe(
+      'Daycare: $55/day × 1st dog = $55\n$55/day × 1 additional dog × 90% (10% off each) = $50'
+    );
   });
 });

@@ -112,6 +112,45 @@ Kim Miller and Estee Fletter at 210 Bayview Drive, San Rafael, CA.
   message sent, identifying who it went to (notifyOwnersOfClientText) -
   best-effort and awaited, never allowed to affect the client send's own
   success/failure.
+- Admin panel TABS (Dec 9, 2026 redesign - supersedes the "top to
+  bottom" order in the next bullet, whose per-section behavior is
+  otherwise still accurate): Stays (Google Calendar resync button, then
+  sub-tabs Current - dogs here now with pickup time, the default -
+  Requests, Upcoming - approved, not started - Unbilled - FINISHED
+  stays only now - Awaiting Payment, Past Stays), Clients (search by
+  owner/dog/phone; an owner page with contact, dogs, Daycare box,
+  Statement box, stay history as the same stay cards, signed waivers;
+  Past Stays rows open it), Pricing (incl. Daycare Day Rate), Content
+  (vets, packing list, About photos), Messages (footer, manager phones,
+  every template incl. Statement and Daycare Billing), Ideas, Bugs &
+  Testers. Every tab and sub-tab stays mounted (just `hidden`), so
+  unsaved edits survive switching - tests must scope queries (e.g.
+  within('.past-stays-section')) since a hidden tab's text is still in
+  the DOM. Code: src/AdminPanel.js (sign-in + tab shell) and src/admin/
+  (AdminData.js provider with every stay/statement action, api.js,
+  stayLists.js - pure list building - StayCards.js, one file per tab,
+  SettingsGate.js). The settings tabs fill ONLY from the admin settings
+  read made at sign-in (`adminSettings`), never App's live settings, and
+  lock with a Retry if that read failed - so the $105 fallback can never
+  be saved over the real rate. Send Statement (owner page): one text
+  (admin-only settings.sms_statement) listing every finished unbilled
+  stay, then admin-data billStatement stamps them all billed with one
+  stays.statement_id; Awaiting Payment shows a statement as one card
+  whose Mark Paid sends one Payment Received text and pays every stay
+  (markPaid with stayIds); a stay on an unpaid statement has no
+  per-stay Send Billing Text/Mark Paid. Daycare (admin-only, Dec 9,
+  2026): owners.daycare_enabled (default false) + daycare_rate
+  override; only when on can admin "Book daycare (admin only)" (admin-
+  data bookDaycare) - one date, start/end time, approved at once, NO
+  texts of any kind, one timed calendar event (kept in
+  calendar_dropoff_event_id), signature "Booked by admin" +
+  stays.waiver_stay_id pointing at the owner's latest signed boarding
+  stay, cost = rate x dogs with the 2nd-dog discount, the rate saved as
+  stays.day_rate so it never reprices (boarding stays unchanged).
+  stays.stay_type 'boarding'|'daycare'; My Stays (portal) and all 3
+  reminder SQL functions exclude daycare. Billed with the normal Send
+  Billing Text using settings.sms_daycare_billing (admin-only, like
+  daycare_rate).
 - Admin panel, top to bottom (reordered Sept 17 (2)(4), math/grouping
   Sept 18; "Requests" added above everything else Sept 21, 2026): a
   "Requests" section — every pending stay (a submission admin hasn't

@@ -15,6 +15,7 @@ import { SETTINGS } from './settings';
 // AdminPanel's chunk just to read a few constants.
 export const DEFAULT_RATE = SETTINGS.DEFAULT_DAY_RATE;
 export const DEFAULT_MINIMUM_STAY = SETTINGS.DEFAULT_MINIMUM_STAY;
+export const DEFAULT_DAYCARE_RATE = SETTINGS.DEFAULT_DAYCARE_RATE;
 export const DEFAULT_MULTI_DOG_DISCOUNT = SETTINGS.MULTI_DOG_DISCOUNT;
 export const DEFAULT_HOLIDAY_UPCHARGE = SETTINGS.HOLIDAY_UPCHARGE;
 // The editable vet clinic list, without the structural placeholder/"Other"
@@ -33,6 +34,7 @@ export const DEFAULT_SMS_TEMPLATES = {
   cancelled: SETTINGS.SMS_CANCELLED,
   cancellationFee: SETTINGS.SMS_CANCELLATION_FEE,
   statement: SETTINGS.SMS_STATEMENT,
+  daycareBilling: SETTINGS.SMS_DAYCARE_BILLING,
 };
 export const DEFAULT_CANCELLATION_POLICY = SETTINGS.CANCELLATION_POLICY;
 export const DEFAULT_SMS_FOOTER = SETTINGS.SMS_FOOTER;

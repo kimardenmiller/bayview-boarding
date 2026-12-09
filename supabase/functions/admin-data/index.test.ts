@@ -62,6 +62,9 @@ function stubSupabase(opts: {
   // change's original - Oct 30, 2026); the status filter on a PATCH is
   // honored against these too.
   staysById?: Record<string, Record<string, unknown>>;
+  // Answers any other table/request first (daycare's owners/settings/
+  // inserts - Dec 9, 2026); return undefined to fall through.
+  handle?: (method: string, table: string, url: URL, body: unknown) => Response | undefined;
 } = {}) {
   const dogs = opts.dogs ?? DOGS_FIXTURE;
   const totalStays = opts.totalStays ?? 2;
@@ -116,6 +119,10 @@ function stubSupabase(opts: {
     const table = url.pathname.split('/').pop()!;
     const body = init?.body ? JSON.parse(String(init.body)) : undefined;
     calls.push({ method, table, body, search: url.search });
+    if (opts.handle) {
+      const handled = opts.handle(method, table, url, body);
+      if (handled) return handled;
+    }
 
     if (table === 'dogs' && method === 'GET') {
       return new Response(JSON.stringify(dogs), { status: 200 });
@@ -1116,6 +1123,144 @@ Deno.test('markPaid: with stayIds, pays every stay on a statement at once', asyn
     assertEquals(Object.keys(patchCall.body as Record<string, unknown>), ['paid_at']);
     assertEquals(typeof (staysById.a as Record<string, unknown>).paid_at, 'string');
     assertEquals(typeof (staysById.b as Record<string, unknown>).paid_at, 'string');
+  } finally {
+    stub.restore();
+  }
+});
+
+// ── Daycare (Dec 9, 2026) ──────────────────────────────────────────────
+const ok = (body: unknown) => new Response(JSON.stringify(body), { status: 200 });
+
+function daycareStub(opts: { daycareEnabled?: boolean; ownerRate?: number | null; waiverStayId?: string | null; dogIds?: string[] } = {}) {
+  const dogIds = opts.dogIds ?? ['dog-1', 'dog-2'];
+  return stubSupabase({
+    stayRow: { ...DEFAULT_STAY_ROW, stay_type: 'daycare', check_out: '2026-10-01', drop_time: '08:00:00', pickup_time: '17:00:00' },
+    handle: (method, table, url) => {
+      if (table === 'owners' && method === 'GET') {
+        return ok([{ id: 'owner-1', daycare_enabled: opts.daycareEnabled ?? true, daycare_rate: opts.ownerRate ?? null }]);
+      }
+      if (table === 'owners' && method === 'PATCH') return ok([]);
+      if (table === 'dogs' && method === 'GET' && url.searchParams.get('owner_id')) {
+        return ok(dogIds.map((id, i) => ({
+          id, name: ['Rex', 'Bud'][i], breed: 'Lab', dob: null, spay_neuter: 'yes',
+          aggression_history: 'no', aggression_detail: null, health_concerns: 'no', health_detail: null, photo_paths: ['p.jpg'],
+        })));
+      }
+      if (table === 'settings' && method === 'GET') return ok({ daycare_rate: 55, multi_dog_discount: 0.1 });
+      if (table === 'stays' && method === 'GET' && url.searchParams.get('waiver_snapshot') === 'not.is.null') {
+        return ok(opts.waiverStayId === null ? [] : [{ id: opts.waiverStayId ?? 'stay-signed' }]);
+      }
+      if (table === 'stays' && method === 'POST') return ok([{ id: 'stay-daycare' }]);
+      if (table === 'stay_dogs' && method === 'POST') return ok([]);
+      return undefined;
+    },
+  });
+}
+
+const BOOK = { password: ADMIN_PASSWORD, action: 'bookDaycare', ownerId: 'owner-1', dogIds: ['dog-1', 'dog-2'], date: '2026-10-01', dropTime: '08:00', pickupTime: '17:00' };
+
+Deno.test('setOwnerDaycare saves the switch and the rate override; a bad rate is refused', async () => {
+  const stub = daycareStub();
+  try {
+    const res = await handleRequest(postRequest({ password: ADMIN_PASSWORD, action: 'setOwnerDaycare', ownerId: 'owner-1', daycareEnabled: true, daycareRate: 60 }));
+    assertEquals(res.status, 200);
+    const patch = stub.calls.find((c) => c.table === 'owners' && c.method === 'PATCH')!;
+    assertEquals(patch.body, { daycare_enabled: true, daycare_rate: 60 });
+    assertEquals(patch.search?.includes('id=eq.owner-1'), true);
+
+    const cleared = await handleRequest(postRequest({ password: ADMIN_PASSWORD, action: 'setOwnerDaycare', ownerId: 'owner-1', daycareRate: null }));
+    assertEquals(cleared.status, 200);
+    const bad = await handleRequest(postRequest({ password: ADMIN_PASSWORD, action: 'setOwnerDaycare', ownerId: 'owner-1', daycareRate: -1 }));
+    assertEquals(bad.status, 400);
+  } finally {
+    stub.restore();
+  }
+});
+
+Deno.test('bookDaycare is refused for an owner whose daycare switch is off, and saves nothing', async () => {
+  const stub = daycareStub({ daycareEnabled: false });
+  try {
+    const res = await handleRequest(postRequest(BOOK));
+    assertEquals(res.status, 403);
+    assertEquals(stub.calls.some((c) => c.method === 'POST'), false);
+  } finally {
+    stub.restore();
+  }
+});
+
+Deno.test('bookDaycare saves an approved daycare stay at the default rate x dogs with the 2nd-dog discount, pointing at the latest signed waiver, with one calendar event', async () => {
+  const stub = daycareStub();
+  try {
+    const res = await handleRequest(postRequest(BOOK));
+    assertEquals(res.status, 200);
+    const stay = stub.calls.find((c) => c.table === 'stays' && c.method === 'POST')!.body as Record<string, unknown>;
+    assertEquals(stay.stay_type, 'daycare');
+    assertEquals(stay.approval_status, 'approved');
+    assertEquals(stay.check_in, '2026-10-01');
+    assertEquals(stay.check_out, '2026-10-01');
+    assertEquals(stay.day_rate, 55);
+    assertEquals(stay.estimated_cost, 104.5); // 55 + 55 x 90%
+    assertEquals(stay.number_of_dogs, 2);
+    assertEquals(stay.signature, 'Booked by admin');
+    assertEquals(stay.waiver_stay_id, 'stay-signed');
+    const links = stub.calls.find((c) => c.table === 'stay_dogs' && c.method === 'POST')!.body as Record<string, unknown>[];
+    assertEquals(links.map((l) => l.name), ['Rex', 'Bud']);
+    assertEquals(links[0].stay_id, 'stay-daycare');
+    const events = stub.calls.filter((c) => c.table === 'google-calendar-event');
+    assertEquals(events.length, 1);
+    const ev = events[0].body as { summary: string; start: { dateTime: string }; end: { dateTime: string } };
+    assertEquals(ev.summary, 'Rex — Daycare');
+    assertEquals(ev.start.dateTime, '2026-10-01T08:00:00');
+    assertEquals(ev.end.dateTime, '2026-10-01T17:00:00');
+    // No texts - admin-data never sends any, and nothing else is called.
+  } finally {
+    stub.restore();
+  }
+});
+
+Deno.test("bookDaycare uses the owner's own rate when set", async () => {
+  const stub = daycareStub({ ownerRate: 40, dogIds: ['dog-1'] });
+  try {
+    const res = await handleRequest(postRequest({ ...BOOK, dogIds: ['dog-1'] }));
+    assertEquals(res.status, 200);
+    const stay = stub.calls.find((c) => c.table === 'stays' && c.method === 'POST')!.body as Record<string, unknown>;
+    assertEquals(stay.day_rate, 40);
+    assertEquals(stay.estimated_cost, 40);
+  } finally {
+    stub.restore();
+  }
+});
+
+Deno.test('bookDaycare refuses an owner with no signed waiver, a dog that is not theirs, or an end time before the start', async () => {
+  let stub = daycareStub({ waiverStayId: null });
+  try {
+    assertEquals((await handleRequest(postRequest(BOOK))).status, 409);
+  } finally {
+    stub.restore();
+  }
+  stub = daycareStub({ dogIds: ['dog-1'] }); // only one of the two requested dogs is theirs
+  try {
+    assertEquals((await handleRequest(postRequest(BOOK))).status, 400);
+    assertEquals((await handleRequest(postRequest({ ...BOOK, dogIds: ['dog-1'], pickupTime: '07:00' }))).status, 400);
+    assertEquals(stub.calls.some((c) => c.table === 'stays' && c.method === 'POST'), false);
+  } finally {
+    stub.restore();
+  }
+});
+
+Deno.test('editStay on a daycare day keeps check-out on the check-in date and updates its one calendar event', async () => {
+  const stub = stubSupabase({
+    stayRow: { ...DEFAULT_STAY_ROW, approval_status: 'approved', stay_type: 'daycare', check_out: '2026-10-01', calendar_dropoff_event_id: 'ev-1' },
+  });
+  try {
+    const res = await handleRequest(postRequest({ password: ADMIN_PASSWORD, action: 'editStay', stayId: 'stay-d', checkIn: '2026-10-02', checkOut: '2026-10-05', dropTime: '09:00', pickupTime: '15:00' }));
+    assertEquals(res.status, 200);
+    const patch = stub.calls.find((c) => c.table === 'stays' && c.method === 'PATCH')!.body as Record<string, unknown>;
+    assertEquals(patch.check_out, '2026-10-02');
+    const events = stub.calls.filter((c) => c.table === 'google-calendar-event');
+    assertEquals(events.length, 1);
+    assertEquals(events[0].method, 'PATCH');
+    assertEquals((events[0].body as { summary: string }).summary, 'Rex — Daycare');
   } finally {
     stub.restore();
   }

@@ -71,6 +71,8 @@ interface SettingsRow {
   secondary_manager_phone?: string;
   default_broadcast_message?: string;
   sms_statement?: string;
+  daycare_rate?: number;
+  sms_daycare_billing?: string;
 }
 
 // Public columns only - every visitor's browser fetches these to build
@@ -82,9 +84,10 @@ interface SettingsRow {
 // numbers those placeholders get filled with.
 const PUBLIC_COLUMNS =
   "day_rate, minimum_stay, multi_dog_discount, holiday_upcharge, vets, packing_list, sms_confirmation, sms_reminder, sms_billing, sms_pickup_reminder, sms_pickup_soon, sms_footer, sms_request_received, sms_denied, sms_paid, sms_cancelled, sms_cancellation_fee, cancellation_policy, about_photos";
-// sms_statement (Dec 9, 2026) is admin-only too: only the admin panel
-// ever sends a statement, so a public read has no use for it.
-const ADMIN_ONLY_COLUMNS = "primary_manager_phone, secondary_manager_phone, default_broadcast_message, sms_statement";
+// sms_statement, daycare_rate and sms_daycare_billing (Dec 9, 2026) are
+// admin-only too: only the admin panel sends statements or books and
+// bills daycare, and daycare must never show anywhere public.
+const ADMIN_ONLY_COLUMNS = "primary_manager_phone, secondary_manager_phone, default_broadcast_message, sms_statement, daycare_rate, sms_daycare_billing";
 const ADMIN_COLUMNS = `${PUBLIC_COLUMNS}, ${ADMIN_ONLY_COLUMNS}`;
 
 function toClientShape(row: SettingsRow) {
@@ -117,6 +120,8 @@ function toClientShape(row: SettingsRow) {
   if (row.secondary_manager_phone !== undefined) shape.secondaryManagerPhone = row.secondary_manager_phone;
   if (row.default_broadcast_message !== undefined) shape.defaultBroadcastMessage = row.default_broadcast_message;
   if (row.sms_statement !== undefined) shape.smsStatement = row.sms_statement;
+  if (row.daycare_rate !== undefined) shape.daycareRate = row.daycare_rate === null ? null : Number(row.daycare_rate);
+  if (row.sms_daycare_billing !== undefined) shape.smsDaycareBilling = row.sms_daycare_billing;
   return shape;
 }
 
@@ -144,6 +149,8 @@ interface UpdatesInput {
   secondaryManagerPhone?: string;
   defaultBroadcastMessage?: string;
   smsStatement?: string;
+  daycareRate?: number;
+  smsDaycareBilling?: string;
 }
 
 // Shared by vets/packingList - both are "non-empty list of non-blank,
@@ -259,6 +266,14 @@ function validateUpdates(updates: UpdatesInput): string[] {
   if (updates.smsStatement !== undefined && !updates.smsStatement?.trim()) {
     errors.push("smsStatement must not be blank");
   }
+  if (updates.daycareRate !== undefined) {
+    if (typeof updates.daycareRate !== "number" || !Number.isFinite(updates.daycareRate) || updates.daycareRate <= 0) {
+      errors.push("daycareRate must be a positive number");
+    }
+  }
+  if (updates.smsDaycareBilling !== undefined && !updates.smsDaycareBilling?.trim()) {
+    errors.push("smsDaycareBilling must not be blank");
+  }
   if (updates.cancellationPolicy !== undefined) {
     errors.push(...validateCancellationPolicy(updates.cancellationPolicy));
   }
@@ -324,6 +339,8 @@ export async function handleRequest(req: Request): Promise<Response> {
       if (updates.smsCancelled !== undefined) patch.sms_cancelled = updates.smsCancelled.trim();
       if (updates.smsCancellationFee !== undefined) patch.sms_cancellation_fee = updates.smsCancellationFee.trim();
       if (updates.smsStatement !== undefined) patch.sms_statement = updates.smsStatement.trim();
+      if (updates.daycareRate !== undefined) patch.daycare_rate = updates.daycareRate;
+      if (updates.smsDaycareBilling !== undefined) patch.sms_daycare_billing = updates.smsDaycareBilling.trim();
       if (updates.cancellationPolicy !== undefined) {
         const { lateHours, lastMinuteHours, earlyFeePercent, lateFeePercent, lastMinuteFeePercent } = updates.cancellationPolicy;
         patch.cancellation_policy = { lateHours, lastMinuteHours, earlyFeePercent, lateFeePercent, lastMinuteFeePercent };

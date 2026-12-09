@@ -416,3 +416,26 @@ export function buildStatement(stays) {
     total: sorted.reduce((sum, s) => sum + statementAmount(s), 0),
   };
 }
+
+// ── Daycare (Dec 9, 2026) ───────────────────────────────────────────────
+// A daycare day costs its day rate for the 1st dog, plus each additional
+// dog at the usual multi-dog discount. The rate is the one saved on the
+// stay (day_rate), so reopening it never reprices it.
+export function calcDaycareCost(dayRate, numberOfDogs, multiDogDiscount) {
+  const rate = Number(dayRate) || 0;
+  const dogs = Math.max(1, Number(numberOfDogs) || 1);
+  const extraDogs = dogs - 1;
+  const extraDogsCost = Math.round(extraDogs * rate * (1 - multiDogDiscount) * 100) / 100;
+  return { rate, dogs, extraDogs, extraDogsCost, total: Math.round((rate + extraDogsCost) * 100) / 100 };
+}
+
+// The plain-text {billingBreakdown} for a daycare day's billing text,
+// and the same lines on its stay card.
+export function formatDaycareBreakdownText(b, multiDogDiscount) {
+  if (!b) return '';
+  const lines = [`Daycare: $${formatMoney(b.rate)}/day × 1st dog = $${formatMoney(b.rate)}`];
+  if (b.extraDogs > 0) {
+    lines.push(`$${formatMoney(b.rate)}/day × ${b.extraDogs} additional dog${b.extraDogs !== 1 ? 's' : ''} × ${100 - multiDogDiscount * 100}% (${multiDogDiscount * 100}% off each) = $${formatMoney(b.extraDogsCost)}`);
+  }
+  return lines.join('\n');
+}

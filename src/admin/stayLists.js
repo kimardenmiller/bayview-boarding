@@ -140,7 +140,9 @@ export function buildStayLists(dogs, today = todayISO()) {
     if (!clientsByKey.has(key)) {
       clientsByKey.set(key, {
         key, id: d.owner.id || null, name: d.owner.name, phone: d.owner.phone,
-        email: d.owner.email, vetName: d.owner.vet_name, dogs: [], dogRecords: [],
+        email: d.owner.email, vetName: d.owner.vet_name,
+        daycareEnabled: !!d.owner.daycare_enabled, daycareRate: d.owner.daycare_rate ?? null,
+        dogs: [], dogRecords: [],
       });
     }
     const c = clientsByKey.get(key);

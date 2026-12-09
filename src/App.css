@@ -70,6 +70,7 @@
   box-shadow: 0 16px 56px rgba(0,0,0,.55); cursor: zoom-out;
 }
 .stay-paid-badge { font-size: 0.72rem; font-weight: 600; color: #fff; background: #7D9B76; border-radius: 4px; padding: 2px 8px; }
+.stay-daycare-badge { font-size: 0.72rem; font-weight: 600; color: #fff; background: #5B7FA6; border-radius: 4px; padding: 2px 8px; }
 
 .about { min-height: 100vh; min-height: 100dvh; background: #fff; }
 .about-content { max-width: 560px; margin: 0 auto; padding: 28px 20px 48px; }

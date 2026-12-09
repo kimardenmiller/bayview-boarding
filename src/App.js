@@ -621,6 +621,7 @@ export default function App() {
           // Admin-only templates: never in this public read, so always
           // the default here - admin sign-in loads the real one.
           statement: data.smsStatement ?? DEFAULT_SMS_TEMPLATES.statement,
+          daycareBilling: data.smsDaycareBilling ?? DEFAULT_SMS_TEMPLATES.daycareBilling,
         });
       }
       if (data.smsFooter) setSmsFooter(data.smsFooter);

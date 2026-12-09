@@ -54,7 +54,7 @@ interface RawDog {
   id: string; name: string; breed: string; dob: string | null;
   spay_neuter: string | null; aggression_history: string | null; aggression_detail: string | null;
   health_concerns: string | null; health_detail: string | null;
-  owner: { id: string; name: string; phone: string; email: string; vet_name: string | null } | null;
+  owner: { id: string; name: string; phone: string; email: string; vet_name: string | null; daycare_enabled: boolean; daycare_rate: number | null } | null;
   stay_dogs: RawStayLink[];
 }
 
@@ -74,7 +74,7 @@ function shapeDog(d: RawDog) {
 }
 
 const DOGS_SELECT =
-  "id, name, breed, dob, spay_neuter, aggression_history, aggression_detail, health_concerns, health_detail, owner:owners(id, name, phone, email, vet_name), stay_dogs(name, breed, dob, spay_neuter, aggression_history, aggression_detail, health_concerns, health_detail, photo_paths, stay:stays(id, check_in, check_out, drop_time, pickup_time, notes, estimated_cost, number_of_dogs, submitted_at, waiver_snapshot, billed_at, paid_at, approval_status, approved_at, denied_at, denial_reason, replaces_stay_id, cancelled_at, cancelled_by, cancellation_fee, cancellation_fee_waived_at, statement_id))";
+  "id, name, breed, dob, spay_neuter, aggression_history, aggression_detail, health_concerns, health_detail, owner:owners(id, name, phone, email, vet_name, daycare_enabled, daycare_rate), stay_dogs(name, breed, dob, spay_neuter, aggression_history, aggression_detail, health_concerns, health_detail, photo_paths, stay:stays(id, check_in, check_out, drop_time, pickup_time, notes, estimated_cost, number_of_dogs, submitted_at, waiver_snapshot, billed_at, paid_at, approval_status, approved_at, denied_at, denial_reason, replaces_stay_id, cancelled_at, cancelled_by, cancellation_fee, cancellation_fee_waived_at, statement_id, stay_type, day_rate, waiver_stay_id))";
 
 const DOG_PHOTOS_BUCKET = "dog-photos";
 // A dog photo's Storage bucket is private (see the Sept 21, 2026
@@ -178,6 +178,21 @@ function pickupEventBody(d: CalendarEventDetails) {
   };
 }
 
+// A daycare day (Dec 9, 2026) gets one timed event, drop-off to pickup,
+// instead of boarding's three. Kept in the drop-off event column, so
+// cancelling it (removeStayFromCalendar) needs nothing special.
+function daycareEventBody(d: CalendarEventDetails) {
+  const drop = (d.dropTime || "09:00:00").slice(0, 8);
+  const pickup = (d.pickupTime || "17:00:00").slice(0, 8);
+  return {
+    summary: `${d.dogNames.join(" & ")} — Daycare`,
+    description: `Owner: ${d.ownerName} (${d.ownerPhone})`,
+    status: "confirmed",
+    start: { dateTime: `${d.checkIn}T${drop}`, timeZone: "America/Los_Angeles", date: null },
+    end: { dateTime: `${d.checkIn}T${pickup}`, timeZone: "America/Los_Angeles", date: null },
+  };
+}
+
 // Returns the new event's id, or null if creation failed for any reason
 // (including simply not being configured, e.g. on staging) - callers
 // store this on the stay only when it's non-null.
@@ -250,6 +265,7 @@ interface StayCalendarRow {
   check_out: string;
   drop_time: string | null;
   pickup_time: string | null;
+  stay_type?: string | null;
   stay_dogs: Array<{ name: string; dogs: { owner: { name: string; phone: string } | null } | null }>;
 }
 
@@ -341,7 +357,7 @@ export async function handleRequest(req: Request): Promise<Response> {
     async function syncStayCalendarEvent(stayId: string, opts: { createIfMissing: boolean }): Promise<boolean> {
       const { data, error } = await supabase
         .from("stays")
-        .select("calendar_allday_event_id, calendar_dropoff_event_id, calendar_pickup_event_id, check_in, check_out, drop_time, pickup_time, stay_dogs(name, dogs(owner:owners(name, phone)))")
+        .select("calendar_allday_event_id, calendar_dropoff_event_id, calendar_pickup_event_id, check_in, check_out, drop_time, pickup_time, stay_type, stay_dogs(name, dogs(owner:owners(name, phone)))")
         .eq("id", stayId)
         .single();
       if (error || !data) {
@@ -367,11 +383,15 @@ export async function handleRequest(req: Request): Promise<Response> {
       // (an old stay that only ever got the all-day event, from before
       // drop-off/pickup existed, gets just those two created here
       // rather than needing its own separate migration path).
-      const events: Array<{ existingId: string | null; body: Record<string, unknown>; column: string }> = [
-        { existingId: stay.calendar_allday_event_id, body: allDayEventBody(details), column: "calendar_allday_event_id" },
-        { existingId: stay.calendar_dropoff_event_id, body: dropoffEventBody(details), column: "calendar_dropoff_event_id" },
-        { existingId: stay.calendar_pickup_event_id, body: pickupEventBody(details), column: "calendar_pickup_event_id" },
-      ];
+      // A daycare day has just one event (see daycareEventBody).
+      const events: Array<{ existingId: string | null; body: Record<string, unknown>; column: string }> =
+        stay.stay_type === "daycare"
+          ? [{ existingId: stay.calendar_dropoff_event_id, body: daycareEventBody(details), column: "calendar_dropoff_event_id" }]
+          : [
+            { existingId: stay.calendar_allday_event_id, body: allDayEventBody(details), column: "calendar_allday_event_id" },
+            { existingId: stay.calendar_dropoff_event_id, body: dropoffEventBody(details), column: "calendar_dropoff_event_id" },
+            { existingId: stay.calendar_pickup_event_id, body: pickupEventBody(details), column: "calendar_pickup_event_id" },
+          ];
       const patch: Record<string, string> = {};
       for (const ev of events) {
         if (ev.existingId) {
@@ -441,17 +461,101 @@ export async function handleRequest(req: Request): Promise<Response> {
       }
     }
 
+    // Books a daycare day for an owner (Dec 9, 2026) - admin only, and
+    // only for an owner whose Daycare enabled switch is on. Saved as an
+    // approved stay right away (an admin booked it, there's nothing to
+    // approve), with no texts at all. The rate (the owner's own, else the
+    // default from Pricing) is saved on the stay as day_rate, and the
+    // cost is that rate x the dogs with the usual multi-dog discount. A
+    // daycare stay has no signature of its own: it's signed "Booked by
+    // admin" and points (waiver_stay_id) at the owner's most recent stay
+    // with a signed waiver. Returns an error Response, or null on success.
+    async function bookDaycare(b: Record<string, unknown>): Promise<Response | null> {
+      const { ownerId, dogIds, date, dropTime: start, pickupTime: end, notes } = b;
+      const isTime = (v: unknown) => typeof v === "string" && /^\d{2}:\d{2}(:\d{2})?$/.test(v);
+      if (typeof ownerId !== "string" || !ownerId) return json({ error: "ownerId is required" }, 400);
+      const ids = Array.isArray(dogIds) ? [...new Set(dogIds.filter((v): v is string => typeof v === "string" && !!v))] : [];
+      if (ids.length === 0) return json({ error: "Pick at least one dog." }, 400);
+      if (typeof date !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(date)) return json({ error: "Pick a date." }, 400);
+      if (!isTime(start) || !isTime(end)) return json({ error: "Enter a start and end time." }, 400);
+      if (String(end).slice(0, 5) <= String(start).slice(0, 5)) return json({ error: "The end time must be after the start time." }, 400);
+
+      const { data: ownerRows, error: ownerErr } = await supabase.from("owners")
+        .select("id, daycare_enabled, daycare_rate").eq("id", ownerId).limit(1);
+      if (ownerErr) throw ownerErr;
+      const owner = (ownerRows ?? [])[0] as { id: string; daycare_enabled: boolean; daycare_rate: number | null } | undefined;
+      if (!owner) return json({ error: "Owner not found." }, 404);
+      if (!owner.daycare_enabled) return json({ error: "Daycare is off for this owner. Turn it on from their page first." }, 403);
+
+      const { data: dogRows, error: dogsErr } = await supabase.from("dogs")
+        .select("id, name, breed, dob, spay_neuter, aggression_history, aggression_detail, health_concerns, health_detail, photo_paths")
+        .eq("owner_id", ownerId).in("id", ids);
+      if (dogsErr) throw dogsErr;
+      const dogsForStay = (dogRows ?? []) as Array<Record<string, unknown>>;
+      if (dogsForStay.length !== ids.length) return json({ error: "Those dogs don't all belong to this owner." }, 400);
+
+      const { data: settingsRow, error: settingsErr } = await supabase.from("settings")
+        .select("daycare_rate, multi_dog_discount").limit(1).single();
+      if (settingsErr) throw settingsErr;
+      const { daycare_rate: defaultRate, multi_dog_discount: discount } = settingsRow as { daycare_rate: number; multi_dog_discount: number };
+      const rate = Number(owner.daycare_rate ?? defaultRate);
+      const multiplier = 1 + (ids.length - 1) * (1 - Number(discount));
+      const cost = Math.round(rate * multiplier * 100) / 100;
+
+      const { data: waiverRows, error: waiverErr } = await supabase.from("stays")
+        .select("id").eq("owner_id", ownerId).eq("stay_type", "boarding").not("waiver_snapshot", "is", null)
+        .order("submitted_at", { ascending: false }).limit(1);
+      if (waiverErr) throw waiverErr;
+      const waiverStayId = (waiverRows ?? [])[0]?.id as string | undefined;
+      if (!waiverStayId) return json({ error: "This owner has no signed waiver on file yet - they need to book a stay first." }, 409);
+
+      const { data: inserted, error: insertErr } = await supabase.from("stays").insert({
+        owner_id: ownerId,
+        check_in: date,
+        check_out: date,
+        drop_time: start,
+        pickup_time: end,
+        notes: typeof notes === "string" && notes.trim() ? notes.trim() : null,
+        estimated_cost: cost,
+        number_of_dogs: ids.length,
+        signature: "Booked by admin",
+        approval_status: "approved",
+        approved_at: new Date().toISOString(),
+        stay_type: "daycare",
+        day_rate: rate,
+        waiver_stay_id: waiverStayId,
+      }).select("id");
+      if (insertErr) throw insertErr;
+      const newStayId = (inserted as { id: string }[])[0].id;
+
+      // Each dog's current profile, frozen onto this stay like a booking.
+      const { error: linkErr } = await supabase.from("stay_dogs").insert(dogsForStay.map((d) => ({
+        stay_id: newStayId, dog_id: d.id, name: d.name, breed: d.breed, dob: d.dob, spay_neuter: d.spay_neuter,
+        aggression_history: d.aggression_history, aggression_detail: d.aggression_detail,
+        health_concerns: d.health_concerns, health_detail: d.health_detail,
+        photo_paths: Array.isArray(d.photo_paths) ? d.photo_paths : [],
+      })));
+      if (linkErr) throw linkErr;
+
+      await syncStayCalendarEvent(newStayId, { createIfMissing: true });
+      return null;
+    }
+
     // A cancelled stay's dates/cost are a closed record now, and its
     // calendar events were deleted on cancel - billStay/editStay's
     // calendar re-sync would otherwise quietly recreate them (Oct 29,
     // 2026). Its fee has its own actions below instead.
+    // A daycare day (Dec 9, 2026) is always one date: check-out follows
+    // check-in.
+    let isDaycare = false;
     if ((action === "billStay" || action === "editStay") && stayId) {
       const { data: current, error: currentErr } = await supabase
-        .from("stays").select("approval_status").eq("id", stayId).single();
+        .from("stays").select("approval_status, stay_type").eq("id", stayId).single();
       if (currentErr) throw currentErr;
       if ((current as { approval_status: string }).approval_status === "cancelled") {
         return json({ error: "This stay was cancelled - bill or waive its cancellation fee instead." }, 400);
       }
+      isDaycare = (current as { stay_type?: string }).stay_type === "daycare";
     }
 
     if (action === "billStay") {
@@ -464,6 +568,7 @@ export async function handleRequest(req: Request): Promise<Response> {
       const patch: Record<string, unknown> = { billed_at: new Date().toISOString() };
       if (checkIn !== undefined) patch.check_in = checkIn;
       if (checkOut !== undefined) patch.check_out = checkOut;
+      if (isDaycare && checkIn !== undefined) patch.check_out = checkIn;
       if (dropTime !== undefined) patch.drop_time = dropTime;
       if (pickupTime !== undefined) patch.pickup_time = pickupTime;
       if (estimatedCost !== undefined) patch.estimated_cost = estimatedCost;
@@ -489,6 +594,7 @@ export async function handleRequest(req: Request): Promise<Response> {
       const patch: Record<string, unknown> = {};
       if (checkIn !== undefined) patch.check_in = checkIn;
       if (checkOut !== undefined) patch.check_out = checkOut;
+      if (isDaycare && checkIn !== undefined) patch.check_out = checkIn;
       if (dropTime !== undefined) patch.drop_time = dropTime;
       if (pickupTime !== undefined) patch.pickup_time = pickupTime;
       if (estimatedCost !== undefined) patch.estimated_cost = estimatedCost;
@@ -625,6 +731,29 @@ export async function handleRequest(req: Request): Promise<Response> {
         .update({ billed_at: new Date().toISOString(), statement_id: crypto.randomUUID() })
         .in("id", idList).is("billed_at", null);
       if (updateErr) throw updateErr;
+    } else if (action === "setOwnerDaycare") {
+      // The owner page's Daycare enabled switch and per-client rate
+      // override (Dec 9, 2026). A null/blank rate means "use the default
+      // daycare rate from Pricing".
+      const { ownerId, daycareEnabled, daycareRate } = body as { ownerId?: unknown; daycareEnabled?: unknown; daycareRate?: unknown };
+      if (typeof ownerId !== "string" || !ownerId) return json({ error: "ownerId is required" }, 400);
+      const patch: Record<string, unknown> = {};
+      if (daycareEnabled !== undefined) {
+        if (typeof daycareEnabled !== "boolean") return json({ error: "daycareEnabled must be true or false" }, 400);
+        patch.daycare_enabled = daycareEnabled;
+      }
+      if (daycareRate !== undefined) {
+        if (daycareRate !== null && (typeof daycareRate !== "number" || !Number.isFinite(daycareRate) || daycareRate <= 0)) {
+          return json({ error: "The daycare rate must be a positive number, or blank for the default." }, 400);
+        }
+        patch.daycare_rate = daycareRate;
+      }
+      if (Object.keys(patch).length === 0) return json({ error: "Nothing to update" }, 400);
+      const { error: updateErr } = await supabase.from("owners").update(patch).eq("id", ownerId);
+      if (updateErr) throw updateErr;
+    } else if (action === "bookDaycare") {
+      const result = await bookDaycare(body as Record<string, unknown>);
+      if (result) return result;
     } else if (action === "markPaid") {
       // Just a status flip (Sept 21, 2026; a thank-you/review-request text
       // was added Sept 30, 2026, but it's sent client-side FIRST, same

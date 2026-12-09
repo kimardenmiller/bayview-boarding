@@ -1,10 +1,12 @@
 import { useState } from 'react';
 import { formatMoney, formatCancellationPolicy } from '../calc';
 import { useAdminData } from './AdminData';
+import { DEFAULT_DAYCARE_RATE } from '../defaults';
 import SettingsGate from './SettingsGate';
 
 // Pricing tab: day rate, minimum stay, 2nd+ dog discount, holiday
-// upcharge, cancellation policy. Each field saves on its own. Fields
+// upcharge, cancellation policy, daycare day rate. Each field saves on
+// its own. Fields
 // start from the settings row loaded at sign-in (see SettingsGate).
 
 // The cancellation policy editor's 5 number fields, as input strings.
@@ -29,6 +31,8 @@ function PricingEditor() {
   const [editMultiDogDiscount, setEditMultiDogDiscount] = useState(String(saved.multiDogDiscount * 100));
   const [editHolidayUpcharge, setEditHolidayUpcharge] = useState(String(saved.holidayUpcharge * 100));
   const [editPolicy, setEditPolicy] = useState(() => policyToStrings(saved.cancellationPolicy || cancellationPolicy));
+  const savedDaycareRate = saved.daycareRate ?? DEFAULT_DAYCARE_RATE;
+  const [editDaycareRate, setEditDaycareRate] = useState(String(savedDaycareRate));
 
   // Every save returns the whole row - reset all fields to what's saved.
   async function save(updates) {
@@ -43,6 +47,7 @@ function PricingEditor() {
     setEditMultiDogDiscount(String(data.multiDogDiscount * 100));
     setEditHolidayUpcharge(String(data.holidayUpcharge * 100));
     if (data.cancellationPolicy) setEditPolicy(policyToStrings(data.cancellationPolicy));
+    if (data.daycareRate != null) setEditDaycareRate(String(data.daycareRate));
   }
 
   return (
@@ -123,6 +128,17 @@ function PricingEditor() {
         <div style={hint}>
           Fee is a % of the stay's estimate. A pending request can always be withdrawn free. Current: {formatCancellationPolicy(cancellationPolicy)}
         </div>
+      </div>
+      {/* Admin-only daycare (Dec 9, 2026): the default rate per daycare
+          day. A client's own rate (their page in Clients) overrides it. */}
+      <div className="rate-setting daycare-rate-editor">
+        <label className="field-label">Daycare Day Rate</label>
+        <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+          <span>$</span>
+          <input type="number" aria-label="Daycare day rate" value={editDaycareRate} onChange={e => setEditDaycareRate(e.target.value)} style={numberInput} />
+          <button className="btn-primary" style={{ padding: '6px 14px' }} disabled={savingSettings} onClick={() => save({ daycareRate: Number(editDaycareRate) })}>Save</button>
+        </div>
+        <div style={hint}>Per daycare day, 2nd+ dog discount applies · A client's own rate on their page overrides it · Current: ${formatMoney(savedDaycareRate)}/day</div>
       </div>
       {settingsError && <div className="field-error" style={{ marginBottom: 12 }}>{settingsError}</div>}
     </>

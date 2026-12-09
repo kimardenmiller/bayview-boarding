@@ -31,6 +31,8 @@ const DEFAULT_ROW = {
   secondary_manager_phone: '4155550102',
   default_broadcast_message: 'Please have a look at our staging site and tell us what you think!',
   sms_statement: 'Hi {firstName}! Statement:\n{billingBreakdown}\nTotal: ${finalCost}',
+  daycare_rate: 55,
+  sms_daycare_billing: 'Hi {firstName}! Daycare {dropDate}: ${finalCost}',
 };
 
 // Filters the stubbed row down to whatever `select=col1,col2` the real
@@ -627,6 +629,41 @@ Deno.test('updates the statement template, trimming it, and rejects a blank one'
     const blank = await handleRequest(postRequest({ password: ADMIN_PASSWORD, updates: { smsStatement: '   ' } }));
     assertEquals(blank.status, 400);
     assert((await blank.json()).error.includes('smsStatement must not be blank'));
+  } finally {
+    stub.restore();
+  }
+});
+
+Deno.test('the daycare rate and Daycare Billing template (Dec 9, 2026) are admin-only', async () => {
+  const stub = stubSupabase();
+  try {
+    const publicBody = await (await handleRequest(postRequest({}))).json();
+    assertEquals(publicBody.daycareRate, undefined);
+    assertEquals(publicBody.smsDaycareBilling, undefined);
+
+    const adminBody = await (await handleRequest(postRequest({ password: ADMIN_PASSWORD }))).json();
+    assertEquals(adminBody.daycareRate, 55);
+    assertEquals(adminBody.smsDaycareBilling, DEFAULT_ROW.sms_daycare_billing);
+  } finally {
+    stub.restore();
+  }
+});
+
+Deno.test('updates the daycare rate and Daycare Billing template, rejecting a non-positive rate or blank template', async () => {
+  const stub = stubSupabase();
+  try {
+    const res = await handleRequest(postRequest({ password: ADMIN_PASSWORD, updates: { daycareRate: 60, smsDaycareBilling: '  Daycare {dropDate}  ' } }));
+    assertEquals(res.status, 200);
+    assertEquals(stub.db.settings.daycare_rate, 60);
+    assertEquals(stub.db.settings.sms_daycare_billing, 'Daycare {dropDate}');
+
+    for (const daycareRate of [0, -5, 'abc']) {
+      const bad = await handleRequest(postRequest({ password: ADMIN_PASSWORD, updates: { daycareRate } }));
+      assertEquals(bad.status, 400);
+      assert((await bad.json()).error.includes('daycareRate must be a positive number'));
+    }
+    const blank = await handleRequest(postRequest({ password: ADMIN_PASSWORD, updates: { smsDaycareBilling: ' ' } }));
+    assertEquals(blank.status, 400);
   } finally {
     stub.restore();
   }

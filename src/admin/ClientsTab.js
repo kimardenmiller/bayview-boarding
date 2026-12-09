@@ -1,11 +1,14 @@
 import { useState } from 'react';
-import { buildStatement, calcAge, formatDate, formatMoney } from '../calc';
+import { buildStatement, calcAge, calcDaycareCost, formatDate, formatMoney, todayISO } from '../calc';
+import Field from '../Field';
+import { DEFAULT_DAYCARE_RATE } from '../defaults';
 import { useAdminData } from './AdminData';
 import { RequestCard, StayCard } from './StayCards';
 
 // Clients tab (Dec 9, 2026): search every owner by name, dog or phone,
-// then open their page - contact info, dogs, Send Statement, every stay
-// (the same stay cards as the Stays tab) and their signed waivers.
+// then open their page - contact info, dogs, daycare (switch, rate and
+// booking - admin only), Send Statement, every stay (the same stay cards
+// as the Stays tab) and their signed waivers.
 // Past Stays rows open the same page (openClient in AdminData).
 
 const smallBtn = { padding: '4px 10px', fontSize: '0.78rem' };
@@ -84,6 +87,8 @@ function ClientPage({ client: c, onBack }) {
           </div>
         ))}
       </div>
+
+      <DaycareBox client={c} />
 
       <StatementBox client={c} />
 
@@ -167,6 +172,173 @@ function SignedWaivers({ stays }) {
           )}
         </div>
       ))}
+    </div>
+  );
+}
+
+// Admin-only daycare (Dec 9, 2026). Off for every owner until turned on
+// here; only then can an admin book a daycare day for them. Owners never
+// see daycare anywhere (not My Stays, not the booking form).
+function DaycareBox({ client: c }) {
+  const { api, applyDogs, adminSettings, settings } = useAdminData();
+  const defaultRate = adminSettings?.daycareRate ?? DEFAULT_DAYCARE_RATE;
+  const rate = c.daycareRate ?? defaultRate;
+  const [rateDraft, setRateDraft] = useState(c.daycareRate != null ? String(c.daycareRate) : '');
+  const [saving, setSaving] = useState(false);
+  const [status, setStatus] = useState('');
+  const [booking, setBooking] = useState(false);
+
+  async function update(fields, doneMsg) {
+    setSaving(true);
+    setStatus('');
+    const { data, error } = await api.admin('setOwnerDaycare', { ownerId: c.id, ...fields });
+    setSaving(false);
+    if (error) {
+      setStatus('Failed to save. Please try again.');
+      return;
+    }
+    applyDogs(data);
+    setStatus(doneMsg);
+  }
+
+  const draftValid = rateDraft.trim() === '' || (Number.isFinite(Number(rateDraft)) && Number(rateDraft) > 0);
+
+  return (
+    <div className="rate-setting client-daycare">
+      <label className="field-label">Daycare</label>
+      <label style={{ display: 'flex', gap: 8, alignItems: 'center', fontSize: '0.9rem' }}>
+        <input
+          type="checkbox"
+          checked={c.daycareEnabled}
+          disabled={saving || !c.id}
+          onChange={e => update({ daycareEnabled: e.target.checked }, e.target.checked ? 'Daycare turned on.' : 'Daycare turned off.')}
+        />
+        Daycare enabled
+      </label>
+      <div style={{ fontSize: '0.75rem', color: '#6B7A8A', marginTop: 4 }}>
+        Off for every owner unless you turn it on. Owners never see daycare in My Stays. Only admins can book it.
+      </div>
+
+      <div className="stay-meta" style={{ marginTop: 8 }}>
+        Daycare rate: ${formatMoney(rate)}/day {c.daycareRate != null ? '(their own rate)' : '(default)'}
+      </div>
+      <div style={{ display: 'flex', gap: 8, alignItems: 'center', marginTop: 4, flexWrap: 'wrap' }}>
+        <span style={{ fontSize: '0.85rem' }}>$</span>
+        <input
+          type="number"
+          aria-label="Their daycare rate"
+          placeholder={`Default ${formatMoney(defaultRate)}`}
+          value={rateDraft}
+          onChange={e => setRateDraft(e.target.value)}
+          style={{ width: 110, padding: '6px 10px', border: '1.5px solid #D5D9DE', borderRadius: 6, fontSize: '0.85rem' }}
+        />
+        <button
+          className="btn-secondary"
+          style={smallBtn}
+          disabled={saving || !draftValid || !c.id}
+          onClick={() => update({ daycareRate: rateDraft.trim() === '' ? null : Number(rateDraft) }, 'Rate saved.')}
+        >
+          Save Rate
+        </button>
+        <span style={{ fontSize: '0.75rem', color: '#6B7A8A' }}>Leave blank for the default</span>
+      </div>
+
+      {c.daycareEnabled && !booking && (
+        <button className="btn-primary" style={{ ...smallBtn, marginTop: 10 }} onClick={() => { setBooking(true); setStatus(''); }}>
+          Book daycare (admin only)
+        </button>
+      )}
+      {c.daycareEnabled && booking && (
+        <BookDaycareForm
+          client={c}
+          rate={rate}
+          multiDogDiscount={settings.multiDogDiscount}
+          onDone={msg => { setBooking(false); setStatus(msg || ''); }}
+        />
+      )}
+      {status && (
+        <div className={status.startsWith('Failed') ? 'field-error' : 'stay-meta'} style={{ fontSize: '0.78rem', marginTop: 6 }}>{status}</div>
+      )}
+    </div>
+  );
+}
+
+// One drop-in day: dogs, a date, a start and end time. No texts are sent.
+function BookDaycareForm({ client: c, rate, multiDogDiscount, onDone }) {
+  const { api, applyDogs } = useAdminData();
+  const [dogIds, setDogIds] = useState(() => c.dogs.map(d => d.id));
+  const [date, setDate] = useState(todayISO());
+  const [start, setStart] = useState('08:00');
+  const [end, setEnd] = useState('17:00');
+  const [notes, setNotes] = useState('');
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState('');
+
+  const cost = calcDaycareCost(rate, dogIds.length, multiDogDiscount);
+  const valid = dogIds.length > 0 && date && start && end && end > start;
+
+  async function book() {
+    setSaving(true);
+    setError('');
+    const { data, error: err } = await api.admin('bookDaycare', {
+      ownerId: c.id, dogIds, date, dropTime: start, pickupTime: end, notes: notes.trim() || null,
+    });
+    setSaving(false);
+    if (err) {
+      setError(err === 'Request failed' ? 'Failed to book. Please try again.' : err);
+      return;
+    }
+    applyDogs(data);
+    onDone(`Daycare booked for ${formatDate(date)}.`);
+  }
+
+  return (
+    <div className="daycare-booking" style={{ marginTop: 10, padding: 10, border: '1.5px solid #D5D9DE', borderRadius: 8 }}>
+      <div className="stay-meta" style={{ fontWeight: 600 }}>Book daycare (admin only)</div>
+      <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', margin: '6px 0' }}>
+        {c.dogs.map(d => (
+          <label key={d.id} style={{ display: 'flex', gap: 6, alignItems: 'center', fontSize: '0.9rem' }}>
+            <input
+              type="checkbox"
+              checked={dogIds.includes(d.id)}
+              onChange={e => setDogIds(ids => (e.target.checked ? [...ids, d.id] : ids.filter(id => id !== d.id)))}
+            />
+            {d.name}
+          </label>
+        ))}
+      </div>
+      <div className="field-row">
+        <Field label="Date">
+          <input type="date" aria-label="Daycare date" value={date} onChange={e => setDate(e.target.value)} />
+        </Field>
+      </div>
+      <div className="field-row">
+        <Field label="Start time">
+          <input type="time" aria-label="Daycare start time" value={start} onChange={e => setStart(e.target.value)} />
+        </Field>
+        <Field label="End time">
+          <input type="time" aria-label="Daycare end time" value={end} onChange={e => setEnd(e.target.value)} />
+        </Field>
+      </div>
+      <input
+        placeholder="Notes (optional)"
+        value={notes}
+        onChange={e => setNotes(e.target.value)}
+        style={{ width: '100%', padding: '6px 10px', border: '1.5px solid #D5D9DE', borderRadius: 6, fontSize: '0.85rem' }}
+      />
+      <div className="stay-meta" style={{ marginTop: 6 }}>
+        {dogIds.length === 0
+          ? 'Pick at least one dog.'
+          : `$${formatMoney(rate)}/day${cost.extraDogs > 0 ? ` + ${cost.extraDogs} more dog${cost.extraDogs > 1 ? 's' : ''} at ${100 - multiDogDiscount * 100}%` : ''} = $${formatMoney(cost.total)} · No text is sent.`}
+      </div>
+      {start && end && end <= start && <div className="field-error" style={{ fontSize: '0.78rem' }}>The end time must be after the start time.</div>}
+      <div style={{ display: 'flex', gap: 8, alignItems: 'center', marginTop: 8, flexWrap: 'wrap' }}>
+        <button className="btn-primary" style={smallBtn} disabled={!valid || saving} onClick={book}>
+          {saving ? 'Booking...' : 'Book Daycare'}
+        </button>
+        <button className="btn-secondary" style={smallBtn} disabled={saving} onClick={() => onDone('')}>Cancel</button>
+        {error && <span className="field-error" style={{ fontSize: '0.78rem' }}>{error}</span>}
+      </div>
     </div>
   );
 }

@@ -13,6 +13,7 @@ export const SETTINGS = {
   // fractional length, with no floor at all (Suggested by Estee via
   // Submit Idea, Sept 23, 2026: "24 hour minimum needs updating. It's
   // now prorating for less than 24 hour stay").
+  DEFAULT_DAYCARE_RATE: 55,      // $ per daycare day (admin-only daycare, Dec 9, 2026)
   DEFAULT_MINIMUM_STAY: 1,       // days - the shortest a stay is ever billed as
   MULTI_DOG_DISCOUNT: 0.10,      // 10% off the per-night rate for each additional dog (uncapped)
   HOLIDAY_UPCHARGE: 0.30,        // +30% on any night inside a holiday window (see calcHolidayWindows)
@@ -114,6 +115,10 @@ export const SETTINGS = {
   // from the client's page in Admin > Clients. The payment line is the
   // Billing template's own. Same default as the migration.
   SMS_STATEMENT: `Hi {firstName}! Thank you for visiting Bayview Boarding. Here is your statement for all stays not yet billed:\n{billingBreakdown}\nTotal: \${finalCost}\nYou can make payment on Venmo @Kim-Miller or Zelle @(650) 302-0731. Please leave us a review: https://g.page/r/CX9YK-LEWX_nEAI/review\n— Kim & Estee`,
+
+  // Billing text for an admin-booked daycare day (Dec 9, 2026). Same
+  // payment line as the Billing template. Same default as the migration.
+  SMS_DAYCARE_BILLING: `Hi {firstName}! Thank you for bringing {dogName} to daycare at Bayview Boarding on {dropDate}. Here's your billing detail:\n{billingBreakdown}\nTotal: \${finalCost}\nYou can make payment on Venmo @Kim-Miller or Zelle @(650) 302-0731. Please leave us a review: https://g.page/r/CX9YK-LEWX_nEAI/review\n— Kim & Estee`,
 
   // Exactly 3 tiers by hours left before drop-off (see calc.js's
   // formatCancellationPolicy) - admin-editable, this is the fallback.

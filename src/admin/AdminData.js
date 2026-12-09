@@ -1,5 +1,8 @@
 import { createContext, useContext, useMemo, useState } from 'react';
-import { buildStatement, calcCostBreakdown, formatCostBreakdownText, formatMoney, policyCancellationFee } from '../calc';
+import {
+  buildStatement, calcCostBreakdown, calcDaycareCost, formatCostBreakdownText, formatDaycareBreakdownText,
+  formatMoney, policyCancellationFee,
+} from '../calc';
 import { makeAdminApi } from './api';
 import { buildStayLists } from './stayLists';
 
@@ -44,7 +47,7 @@ export function AdminDataProvider({
     setTotalStays(data.totalStays);
   }
 
-  const stayActions = useStayActions({ api, applyDogs, settings });
+  const stayActions = useStayActions({ api, applyDogs, settings, adminSettings });
   const settingsSaver = useSettingsSaver({ api, settings, setAdminSettings });
   const statementActions = useStatementActions({ api, applyDogs, settings, adminSettings });
 
@@ -136,6 +139,7 @@ export function smsTemplatesFrom(data, current) {
     cancelled: data.smsCancelled ?? current.cancelled,
     cancellationFee: data.smsCancellationFee ?? current.cancellationFee,
     statement: data.smsStatement ?? current.statement,
+    daycareBilling: data.smsDaycareBilling ?? current.daycareBilling,
   };
 }
 
@@ -208,7 +212,7 @@ function useStatementActions({ api, applyDogs, settings, adminSettings }) {
 // Every client-facing action sends its text FIRST, then persists: a stay
 // is only marked approved/denied/billed/paid/cancelled once the client
 // has actually been texted. If the text fails, nothing is saved.
-function useStayActions({ api, applyDogs, settings }) {
+function useStayActions({ api, applyDogs, settings, adminSettings }) {
   const { rate, minimumStay, multiDogDiscount, holidayUpcharge, smsTemplates, cancellationPolicy } = settings;
 
   // Per-stay local edits, keyed by stay id, only saved by Save/Send.
@@ -252,9 +256,11 @@ function useStayActions({ api, applyDogs, settings }) {
   }
 
   function editedFields(stay) {
+    const checkIn = billingFieldFor(stay, 'checkIn', stay.check_in);
     return {
-      checkIn: billingFieldFor(stay, 'checkIn', stay.check_in),
-      checkOut: billingFieldFor(stay, 'checkOut', stay.check_out),
+      checkIn,
+      // A daycare day is one date.
+      checkOut: stay.stay_type === 'daycare' ? checkIn : billingFieldFor(stay, 'checkOut', stay.check_out),
       dropTime: billingFieldFor(stay, 'dropTime', stay.drop_time ? stay.drop_time.slice(0, 5) : ''),
       pickupTime: billingFieldFor(stay, 'pickupTime', stay.pickup_time ? stay.pickup_time.slice(0, 5) : ''),
       finalCostRaw: billingFieldFor(stay, 'finalCost', stay.estimated_cost != null ? String(stay.estimated_cost) : ''),
@@ -264,6 +270,7 @@ function useStayActions({ api, applyDogs, settings }) {
   // The full line-item math for the (possibly edited) stay, using its
   // per-stay Daily Rate/Holiday % fields, defaulting to the site settings.
   function costBreakdownFor(stay) {
+    if (stay.stay_type === 'daycare') return null; // see daycareCostFor
     const { checkIn, checkOut, dropTime, pickupTime } = editedFields(stay);
     const dayRate = Number(billingFieldFor(stay, 'dayRate', String(rate)));
     const holidayPct = Number(billingFieldFor(stay, 'holidayUpchargePct', String(holidayUpcharge * 100)));
@@ -271,8 +278,14 @@ function useStayActions({ api, applyDogs, settings }) {
     return calcCostBreakdown(checkIn, checkOut, dropTime, pickupTime, dayRate, numberOfDogs, multiDogDiscount, holidayPct / 100, minimumStay);
   }
 
+  // A daycare day's cost, always at the rate saved on the stay.
+  function daycareCostFor(stay) {
+    const numberOfDogs = stay.number_of_dogs || (stay.dogNames ? stay.dogNames.length : 1);
+    return calcDaycareCost(stay.day_rate ?? stay.estimated_cost, numberOfDogs, multiDogDiscount);
+  }
+
   function recalculateBilling(stay) {
-    const breakdown = costBreakdownFor(stay);
+    const breakdown = stay.stay_type === 'daycare' ? daycareCostFor(stay) : costBreakdownFor(stay);
     updateBillingField(stay.id, 'finalCost', breakdown ? breakdown.total.toFixed(2) : '');
   }
 
@@ -287,11 +300,18 @@ function useStayActions({ api, applyDogs, settings }) {
     }
     setSendingBillId(stay.id);
     setStatus(setBillingSendStatus, stay.id, null);
-    const billingBreakdown = formatCostBreakdownText(costBreakdownFor(stay), multiDogDiscount);
-    const sms = await api.text({
+    // A daycare day uses the Daycare Billing template (admin-only, so the
+    // saved row from sign-in is the real one) and its own breakdown.
+    const isDaycare = stay.stay_type === 'daycare';
+    const sms = await api.text(isDaycare ? {
+      type: 'daycare_billing', owner_name: stay.ownerName, owner_phone: stay.ownerPhone,
+      dog_name: stay.dogNames.join(' & '), check_in: checkIn, final_cost: finalCost,
+      message_template: adminSettings?.smsDaycareBilling ?? smsTemplates.daycareBilling,
+      billing_breakdown: formatDaycareBreakdownText(daycareCostFor(stay), multiDogDiscount),
+    } : {
       type: 'billing', owner_name: stay.ownerName, owner_phone: stay.ownerPhone,
       dog_name: stay.dogNames.join(' & '), final_cost: finalCost, message_template: smsTemplates.billing,
-      billing_breakdown: billingBreakdown,
+      billing_breakdown: formatCostBreakdownText(costBreakdownFor(stay), multiDogDiscount),
     });
     if (sms.error) {
       setSendingBillId(null);
@@ -474,7 +494,7 @@ function useStayActions({ api, applyDogs, settings }) {
     denyReasonDrafts, setDenyReasonDrafts, savingStayEditId, markingPaidId, paidStatus,
     cancelingStayId, setCancelingStayId, cancelFeeDrafts, setCancelFeeDrafts, cancelSendingId, cancelStatus,
     expandedStayId, setExpandedStayId, editingStayId, setEditingStayId, expandedWaiver, setExpandedWaiver,
-    billingFieldFor, updateBillingField, cancelStayEdits, costBreakdownFor, recalculateBilling,
+    billingFieldFor, updateBillingField, cancelStayEdits, costBreakdownFor, daycareCostFor, recalculateBilling,
     sendBill, sendCancellationFee, waiveCancellationFee, openCancelBox, cancelStayAsAdmin,
     saveStayEdits, approveRequest, denyRequest, markPaid,
   };

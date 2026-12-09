@@ -1,6 +1,6 @@
 BAYVIEW BOARDING — FIX LIST
 ============================
-Last updated: October 29, 2026 (client portal phase 2 - cancellation)
+Last updated: December 9, 2026 (admin panel redesign: tabs, Clients, statements, daycare)
 
 NEXT CHANGE LIST (v1.5)
 -----------------------
@@ -92,6 +92,28 @@ DEFERRED (revisit only if it actually blocks something)
 
 COMPLETED
 ---------
+- Dec 9, 2026 (v1.52.0-v1.54.0): Admin panel redesign, on request
+  (spec from Kim). v1.52.0 shared data provider + API helper
+  (src/admin/AdminData.js, api.js, stayLists.js). v1.52.1 six tabs
+  (Stays, Clients, Pricing, Content, Messages, Ideas, Bugs & Testers),
+  Stays with sub-tabs; every tab stays mounted (hidden) so unsaved edits
+  survive a tab switch. v1.52.2 the settings tabs fill from the admin
+  settings read made at sign-in (locked with a Retry if it fails), so a
+  slow public read can never save the $105 fallback over the real rate.
+  v1.53.0 Clients tab (search by owner/dog/phone, owner page with
+  contact, dogs, stay history, signed waivers); Send Statement = one
+  text for all of an owner's finished unbilled stays (new admin-only
+  Statement template, stays.statement_id), paid together from one
+  Awaiting Payment card; new Current (here now, with pickup time) and
+  Upcoming lists; Unbilled is finished stays only. v1.54.0 admin-only
+  daycare: owners.daycare_enabled (off for everyone) + daycare_rate
+  override, settings.daycare_rate ($55) + sms_daycare_billing,
+  stays.stay_type/day_rate/waiver_stay_id. Booked only by admin from
+  the owner page (admin-data bookDaycare), approved at once, no texts,
+  one timed calendar event, signed "Booked by admin" pointing at the
+  owner's latest signed waiver, rate x dogs with the 2nd-dog discount,
+  priced at its saved rate forever. Hidden from My Stays (portal
+  filters stay_type) and skipped by all 3 reminder SQL functions.
 - Nov 30, 2026 (v1.51.0): 2-hour "pickup is almost here" text, on
   request: "Hi {firstName}! {dogName}'s pickup time ({pickupTime}) is
   almost here. When you're en route, please text us on the shared group

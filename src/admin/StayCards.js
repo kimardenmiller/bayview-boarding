@@ -1,4 +1,4 @@
-import { formatDate, calcAge, formatMoney, policyCancellationFee } from '../calc';
+import { formatDate, calcAge, formatMoney, policyCancellationFee, formatDaycareBreakdownText } from '../calc';
 import CostBreakdown from '../CostBreakdown';
 import Field from '../Field';
 import { useAdminData } from './AdminData';
@@ -29,8 +29,22 @@ function PhotoRow({ stay }) {
   );
 }
 
+// A daycare day has no signature of its own (Dec 9, 2026) - it points at
+// the owner's most recent signed waiver, shown here.
 function WaiverToggle({ stay }) {
-  const { expandedWaiver, setExpandedWaiver } = useAdminData();
+  const { expandedWaiver, setExpandedWaiver, lists } = useAdminData();
+  if (stay.stay_type === 'daycare') {
+    const signed = stay.waiver_stay_id ? lists.stayById.get(stay.waiver_stay_id) : null;
+    if (!signed) return null;
+    return (
+      <>
+        <div className="stay-meta" style={{ marginTop: 6 }}>
+          Booked by admin · Waiver: signed with their {formatDate(signed.check_in)} – {formatDate(signed.check_out)} stay
+        </div>
+        <WaiverToggle stay={{ id: stay.id, waiver_snapshot: signed.waiver_snapshot }} />
+      </>
+    );
+  }
   if (!Array.isArray(stay.waiver_snapshot) || stay.waiver_snapshot.length === 0) return null;
   return (
     <div style={{ marginTop: 6 }}>
@@ -58,8 +72,31 @@ function WaiverToggle({ stay }) {
 // Dates/times (+ Daily Rate/Holiday % on approved stays) and the
 // editable final cost, shared by both cards' Edit mode.
 function EditFields({ stay, showRates, breakdown }) {
-  const { billingFieldFor, updateBillingField, recalculateBilling, settings } = useAdminData();
+  const { billingFieldFor, updateBillingField, settings } = useAdminData();
   const s = stay;
+  const isDaycare = s.stay_type === 'daycare';
+  if (isDaycare) {
+    // One date, a start and end time, and the rate saved at booking.
+    return (
+      <>
+        <div className="field-row" style={{ marginTop: 8 }}>
+          <Field label="Date">
+            <input type="date" value={billingFieldFor(s, 'checkIn', s.check_in)} onChange={e => updateBillingField(s.id, 'checkIn', e.target.value)} />
+          </Field>
+        </div>
+        <div className="field-row">
+          <Field label="Start time">
+            <input type="time" value={billingFieldFor(s, 'dropTime', s.drop_time ? s.drop_time.slice(0, 5) : '')} onChange={e => updateBillingField(s.id, 'dropTime', e.target.value)} />
+          </Field>
+          <Field label="End time">
+            <input type="time" value={billingFieldFor(s, 'pickupTime', s.pickup_time ? s.pickup_time.slice(0, 5) : '')} onChange={e => updateBillingField(s.id, 'pickupTime', e.target.value)} />
+          </Field>
+        </div>
+        <DaycareBreakdown stay={s} />
+        <CostInput stay={s} />
+      </>
+    );
+  }
   return (
     <>
       <div className="field-row" style={{ marginTop: 8 }}>
@@ -89,17 +126,37 @@ function EditFields({ stay, showRates, breakdown }) {
         </div>
       )}
       <CostBreakdown breakdown={breakdown} multiDogDiscount={settings.multiDogDiscount} />
-      <div style={{ display: 'flex', gap: 8, alignItems: 'center', marginTop: 8, flexWrap: 'wrap' }}>
-        <span style={{ fontSize: '0.85rem' }}>$</span>
-        <input
-          type="number"
-          value={billingFieldFor(s, 'finalCost', s.estimated_cost != null ? String(s.estimated_cost) : '')}
-          onChange={e => updateBillingField(s.id, 'finalCost', e.target.value)}
-          style={{ width: 80, padding: '6px 10px', border: '1.5px solid #D5D9DE', borderRadius: 6, fontSize: '0.85rem' }}
-        />
-        <button className="btn-secondary" style={smallBtn} onClick={() => recalculateBilling(s)}>Recalculate</button>
-      </div>
+      <CostInput stay={s} />
     </>
+  );
+}
+
+// The editable final cost + Recalculate, shared by boarding and daycare.
+function CostInput({ stay: s }) {
+  const { billingFieldFor, updateBillingField, recalculateBilling } = useAdminData();
+  return (
+    <div style={{ display: 'flex', gap: 8, alignItems: 'center', marginTop: 8, flexWrap: 'wrap' }}>
+      <span style={{ fontSize: '0.85rem' }}>$</span>
+      <input
+        type="number"
+        value={billingFieldFor(s, 'finalCost', s.estimated_cost != null ? String(s.estimated_cost) : '')}
+        onChange={e => updateBillingField(s.id, 'finalCost', e.target.value)}
+        style={{ width: 80, padding: '6px 10px', border: '1.5px solid #D5D9DE', borderRadius: 6, fontSize: '0.85rem' }}
+      />
+      <button className="btn-secondary" style={smallBtn} onClick={() => recalculateBilling(s)}>Recalculate</button>
+    </div>
+  );
+}
+
+// A daycare day's cost lines, at the rate saved on the stay.
+function DaycareBreakdown({ stay }) {
+  const { daycareCostFor, settings } = useAdminData();
+  const cost = daycareCostFor(stay);
+  return (
+    <div className="cost-breakdown" style={{ whiteSpace: 'pre-line' }}>
+      {formatDaycareBreakdownText(cost, settings.multiDogDiscount)}
+      {'\n'}= ${formatMoney(cost.total)}
+    </div>
   );
 }
 
@@ -240,6 +297,9 @@ export function StayCard({ stay: s, summary }) {
       >
         <span>
           {s.dogNames.join(' & ')} — {s.ownerName}
+          {s.stay_type === 'daycare' && (
+            <span className="stay-daycare-badge" style={{ marginLeft: 8, verticalAlign: 'middle' }}>Daycare</span>
+          )}
           {s.approval_status === 'denied' && (
             <span className="stay-flag" style={{ marginLeft: 8, verticalAlign: 'middle' }}>Rejected</span>
           )}
@@ -254,7 +314,9 @@ export function StayCard({ stay: s, summary }) {
           {isExpanded ? 'Hide' : 'View'}
         </button>
       </div>
-      <div className="stay-meta">{formatDate(s.check_in)} – {formatDate(s.check_out)}</div>
+      <div className="stay-meta">
+        {s.stay_type === 'daycare' ? formatDate(s.check_in) : `${formatDate(s.check_in)} – ${formatDate(s.check_out)}`}
+      </div>
       {summary && <div className="stay-meta">{summary}</div>}
       {isExpanded && (
         <div style={{ marginTop: 8 }}>
@@ -293,7 +355,9 @@ export function StayCard({ stay: s, summary }) {
                       return fc ? `$${formatMoney(fc)}` : '—';
                     })()}
                   </div>
-                  <CostBreakdown breakdown={breakdown} multiDogDiscount={settings.multiDogDiscount} />
+                  {s.stay_type === 'daycare'
+                    ? <DaycareBreakdown stay={s} />
+                    : <CostBreakdown breakdown={breakdown} multiDogDiscount={settings.multiDogDiscount} />}
                 </>
               )}
               {s.perDog.map((pd, i) => (
