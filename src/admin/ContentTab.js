@@ -2,10 +2,12 @@ import { useState } from 'react';
 import aboutPhotoSrc from '../aboutPhotoSrc';
 import resizeImage from '../resizeImage';
 import { useAdminData } from './AdminData';
+import SettingsGate from './SettingsGate';
 
 // Content tab: the vet clinic list, the packing list and the About page
 // photos. List edits stay local until their Save button; About photo
 // Upload/Remove are immediate, since they touch real Storage files.
+// Lists start from the settings row loaded at sign-in (see SettingsGate).
 
 const textInput = { flex: 1, padding: '6px 10px', border: '1.5px solid #D5D9DE', borderRadius: 6, fontSize: '0.9rem' };
 const rowInput = { flex: 1, padding: '4px 8px', border: '1.5px solid #D5D9DE', borderRadius: 6, fontSize: '0.85rem', fontFamily: 'inherit' };
@@ -22,12 +24,16 @@ function moved(list, index, direction) {
 }
 
 export default function ContentTab() {
-  const { pw, api, settings, saveSettings, savingSettings } = useAdminData();
-  const [editVets, setEditVets] = useState(settings.vets);
+  return <SettingsGate><ContentEditor /></SettingsGate>;
+}
+
+function ContentEditor() {
+  const { pw, api, settings, adminSettings: saved, saveSettings, savingSettings } = useAdminData();
+  const [editVets, setEditVets] = useState(saved.vets || []);
   const [newVetText, setNewVetText] = useState('');
-  const [editPackingList, setEditPackingList] = useState(settings.packingList);
+  const [editPackingList, setEditPackingList] = useState(saved.packingList || []);
   const [newPackingItemText, setNewPackingItemText] = useState('');
-  const [editAboutPhotos, setEditAboutPhotos] = useState(settings.aboutPhotos);
+  const [editAboutPhotos, setEditAboutPhotos] = useState(saved.aboutPhotos || []);
   const [uploadingPhoto, setUploadingPhoto] = useState(false);
   const [deletingPhotoPath, setDeletingPhotoPath] = useState(null);
   const [photoActionError, setPhotoActionError] = useState('');

@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { supabase } from './supabase';
-import { AdminDataProvider, useAdminData } from './admin/AdminData';
+import { AdminDataProvider, useAdminData, applySettingsRow } from './admin/AdminData';
 import StaysTab from './admin/StaysTab';
 import PricingTab from './admin/PricingTab';
 import ContentTab from './admin/ContentTab';
@@ -28,33 +28,35 @@ export default function AdminView(props) {
   const [pw, setPw] = useState('');
   const [error, setError] = useState('');
   const [initial, setInitial] = useState(null);
-  // Fetched alongside sign-in (handlers attached here, as before) - a
-  // failure only leaves that part empty, never blocks the panel.
+  // Fetched alongside sign-in - a failure only leaves that list empty,
+  // never blocks the panel.
   const [feedback, setFeedback] = useState([]);
   const [testers, setTesters] = useState([]);
-  const [adminSettings, setAdminSettings] = useState(null);
 
   async function login() {
     setError('');
-    const { data: result, error: fnError } = await supabase.functions.invoke('admin-data', {
-      body: { password: pw },
-    });
+    // Sign-in waits for the whole settings row too (the admin-only read:
+    // password, no updates), so every settings field starts from what's
+    // actually saved - never from App's fallback defaults, which a slow
+    // public read could leave in place (the $105 day rate once got saved
+    // over the real one that way).
+    const [{ data: result, error: fnError }, settingsRead] = await Promise.all([
+      supabase.functions.invoke('admin-data', { body: { password: pw } }),
+      supabase.functions.invoke('settings', { body: { password: pw } }).catch(() => ({ data: null, error: true })),
+    ]);
     if (fnError || !result?.dogs) {
       setError('Incorrect password');
       return;
     }
+    const settingsRow = !settingsRead.error && settingsRead.data && !settingsRead.data.error ? settingsRead.data : null;
+    if (settingsRow) applySettingsRow(props, settingsRow, { includeAboutPhotos: true });
     supabase.functions.invoke('feedback', { body: { password: pw } }).then(({ data }) => {
       if (data && !data.error) setFeedback(data.feedback || []);
     }).catch(() => {});
     supabase.functions.invoke('testers', { body: { password: pw, action: 'list' } }).then(({ data }) => {
       if (data && !data.error) setTesters(data.testers || []);
     }).catch(() => {});
-    // The admin-only settings read (password, no updates): the manager
-    // phone numbers and the saved broadcast default only come from here.
-    supabase.functions.invoke('settings', { body: { password: pw } }).then(({ data }) => {
-      if (data && !data.error) setAdminSettings(data);
-    }).catch(() => {});
-    setInitial({ dogs: result.dogs, totalStays: result.totalStays || 0 });
+    setInitial({ dogs: result.dogs, totalStays: result.totalStays || 0, settingsRow });
   }
 
   if (!initial) {
@@ -77,7 +79,7 @@ export default function AdminView(props) {
     <AdminDataProvider
       pw={pw} initialDogs={initial.dogs} initialTotalStays={initial.totalStays} settings={props}
       feedback={feedback} setFeedback={setFeedback} testers={testers} setTesters={setTesters}
-      adminSettings={adminSettings}
+      initialAdminSettings={initial.settingsRow}
     >
       <AdminTabs onClose={onClose} />
     </AdminDataProvider>
@@ -95,7 +97,7 @@ const TABS = [
 // Every tab stays mounted (just hidden), so unsaved edits survive
 // switching tabs. The tab row scrolls sideways on a narrow phone.
 function AdminTabs({ onClose }) {
-  const { feedback } = useAdminData();
+  const { feedback, adminSettings, reloadSettings, reloadingSettings } = useAdminData();
   const [tab, setTab] = useState('stays');
   const feedbackOpenCount = feedback.filter(f => f.status === 'open').length;
 
@@ -106,6 +108,17 @@ function AdminTabs({ onClose }) {
           <h2>Bayview Boarding — Admin</h2>
           <button className="close-btn" onClick={onClose}>✕</button>
         </div>
+
+        {!adminSettings && (
+          <div className="rate-setting settings-load-error">
+            <div className="field-error" style={{ marginTop: 0 }}>
+              Couldn't load the saved settings. Pricing, Content and Messages stay locked until they load, so nothing gets saved over them.
+            </div>
+            <button className="btn-secondary" style={{ padding: '6px 14px', marginTop: 8 }} disabled={reloadingSettings} onClick={reloadSettings}>
+              {reloadingSettings ? 'Loading...' : 'Retry'}
+            </button>
+          </div>
+        )}
 
         <div className="admin-tabs" role="tablist" aria-label="Admin sections">
           {TABS.map(({ key, label }) => (

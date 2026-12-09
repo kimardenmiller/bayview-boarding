@@ -1,10 +1,12 @@
 import { useState } from 'react';
 import { DEFAULT_SMS_FOOTER, DEFAULT_SMS_TEMPLATES } from '../defaults';
 import Field from '../Field';
-import { useAdminData } from './AdminData';
+import { useAdminData, smsTemplatesFrom } from './AdminData';
+import SettingsGate from './SettingsGate';
 
 // Messages tab: the shared text footer, the 2 manager phone numbers, and
-// every SMS template, each with its own Save and Reset to Default.
+// every SMS template, each with its own Save and Reset to Default. All
+// start from the settings row loaded at sign-in (see SettingsGate).
 
 export const TEMPLATE_LABELS = [
   { key: 'requestReceived', label: 'Booking Request Received' },
@@ -24,15 +26,16 @@ const heading = { fontSize: '0.8rem', fontWeight: 500, color: '#2C3E50', marginB
 const note = { fontSize: '0.72rem', color: '#6B7A8A', marginBottom: 4 };
 
 export default function MessagesTab() {
-  const { settings, adminSettings, saveSettings, savingSettings } = useAdminData();
-  const [editSms, setEditSms] = useState(settings.smsTemplates);
-  const [editSmsFooter, setEditSmsFooter] = useState(settings.smsFooter);
-  // The manager phones only come from the admin-only settings read at
-  // sign-in. null = not edited yet: show what that read loaded.
-  const [primaryPhoneDraft, setPrimaryPhoneDraft] = useState(null);
-  const [secondaryPhoneDraft, setSecondaryPhoneDraft] = useState(null);
-  const editPrimaryManagerPhone = primaryPhoneDraft ?? adminSettings?.primaryManagerPhone ?? '';
-  const editSecondaryManagerPhone = secondaryPhoneDraft ?? adminSettings?.secondaryManagerPhone ?? '';
+  return <SettingsGate><MessagesEditor /></SettingsGate>;
+}
+
+function MessagesEditor() {
+  const { adminSettings: saved, saveSettings, savingSettings } = useAdminData();
+  const [editSms, setEditSms] = useState(() => smsTemplatesFrom(saved, DEFAULT_SMS_TEMPLATES) || DEFAULT_SMS_TEMPLATES);
+  const [editSmsFooter, setEditSmsFooter] = useState(saved.smsFooter || DEFAULT_SMS_FOOTER);
+  // Admin-only columns - never in App's public settings.
+  const [editPrimaryManagerPhone, setPrimaryPhoneDraft] = useState(saved.primaryManagerPhone || '');
+  const [editSecondaryManagerPhone, setSecondaryPhoneDraft] = useState(saved.secondaryManagerPhone || '');
   const [settingsError, setSettingsError] = useState('');
 
   async function save(updates) {

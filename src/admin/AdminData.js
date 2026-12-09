@@ -13,9 +13,13 @@ import { buildStayLists } from './stayLists';
 //
 // `settings` is App's live site settings plus their setters (the props
 // AdminView receives), passed straight through. `adminSettings` is the
-// admin-only settings read made at sign-in (null until it arrives);
-// feedback/testers are the Ideas & Bugs and Testers lists, also fetched
-// at sign-in.
+// whole settings row from the admin-only read made at sign-in, kept up
+// to date after every save. Every settings tab fills its fields from it,
+// never from App's settings, which may still be the hardcoded fallbacks
+// (e.g. the $105 day rate) if App's own public read hasn't arrived yet.
+// It's null only if that read failed - the settings tabs then show a
+// Retry instead of editable fields (see SettingsGate). feedback/testers
+// are the Ideas & Bugs and Testers lists, also fetched at sign-in.
 
 const AdminDataContext = createContext(null);
 
@@ -25,9 +29,11 @@ export function useAdminData() {
 
 export function AdminDataProvider({
   pw, initialDogs, initialTotalStays, settings,
-  feedback, setFeedback, testers, setTesters, adminSettings, children,
+  feedback, setFeedback, testers, setTesters, initialAdminSettings, children,
 }) {
   const [dogs, setDogs] = useState(initialDogs);
+  const [adminSettings, setAdminSettings] = useState(initialAdminSettings);
+  const [reloadingSettings, setReloadingSettings] = useState(false);
   const [totalStays, setTotalStays] = useState(initialTotalStays);
   const api = useMemo(() => makeAdminApi(pw), [pw]);
   const lists = useMemo(() => buildStayLists(dogs), [dogs]);
@@ -39,11 +45,21 @@ export function AdminDataProvider({
   }
 
   const stayActions = useStayActions({ api, applyDogs, settings });
-  const settingsSaver = useSettingsSaver({ api, settings });
+  const settingsSaver = useSettingsSaver({ api, settings, setAdminSettings });
+
+  // Retry after a failed sign-in settings read.
+  async function reloadSettings() {
+    setReloadingSettings(true);
+    const { data, error } = await api.settings();
+    setReloadingSettings(false);
+    if (error) return;
+    applySettingsRow(settings, data, { includeAboutPhotos: true });
+    setAdminSettings(data);
+  }
 
   const value = {
     pw, api, dogs, totalStays, applyDogs, lists, settings,
-    feedback, setFeedback, testers, setTesters, adminSettings,
+    feedback, setFeedback, testers, setTesters, adminSettings, reloadSettings, reloadingSettings,
     ...stayActions, ...settingsSaver,
   };
   return <AdminDataContext.Provider value={value}>{children}</AdminDataContext.Provider>;
@@ -54,7 +70,7 @@ export function AdminDataProvider({
 // the Testers broadcast default). Saves through the settings function,
 // then updates App's live settings so the change takes effect at once.
 // Each tab then resets its own edit fields from the saved row.
-function useSettingsSaver({ api, settings }) {
+function useSettingsSaver({ api, settings, setAdminSettings }) {
   const [savingSettings, setSavingSettings] = useState(false);
 
   // Returns { data, error }: data is the saved row, error a message to
@@ -64,22 +80,30 @@ function useSettingsSaver({ api, settings }) {
     const { data, error } = await api.settings(updates);
     setSavingSettings(false);
     if (error) return { data: null, error: data?.error || 'Failed to save. Please try again.' };
-    settings.setRate(data.dayRate);
-    settings.setMinimumStay(data.minimumStay);
-    settings.setMultiDogDiscount(data.multiDogDiscount);
-    settings.setHolidayUpcharge(data.holidayUpcharge);
-    settings.setVets(data.vets);
-    if (data.packingList) settings.setPackingList(data.packingList);
-    // An empty photo list is valid, so check what was actually sent.
-    if (updates.aboutPhotos !== undefined && Array.isArray(data.aboutPhotos)) settings.setAboutPhotos(data.aboutPhotos);
-    if (data.cancellationPolicy) settings.setCancellationPolicy(data.cancellationPolicy);
-    const templates = smsTemplatesFrom(data, settings.smsTemplates);
-    if (templates) settings.setSmsTemplates(templates);
-    if (data.smsFooter) settings.setSmsFooter(data.smsFooter);
+    applySettingsRow(settings, data, { includeAboutPhotos: updates.aboutPhotos !== undefined });
+    setAdminSettings(prev => ({ ...prev, ...data }));
     return { data, error: null };
   }
 
   return { saveSettings, savingSettings };
+}
+
+// Copies a settings row into App's live settings (the booking form, the
+// cost math, the stay cards' default rate). About photos only when asked:
+// an empty photo list is valid, so it's only trusted from a full read or
+// a save that actually sent photos.
+export function applySettingsRow(settings, data, { includeAboutPhotos = false } = {}) {
+  if (typeof data.dayRate === 'number') settings.setRate(data.dayRate);
+  if (typeof data.minimumStay === 'number') settings.setMinimumStay(data.minimumStay);
+  if (typeof data.multiDogDiscount === 'number') settings.setMultiDogDiscount(data.multiDogDiscount);
+  if (typeof data.holidayUpcharge === 'number') settings.setHolidayUpcharge(data.holidayUpcharge);
+  if (Array.isArray(data.vets)) settings.setVets(data.vets);
+  if (Array.isArray(data.packingList)) settings.setPackingList(data.packingList);
+  if (includeAboutPhotos && Array.isArray(data.aboutPhotos)) settings.setAboutPhotos(data.aboutPhotos);
+  if (data.cancellationPolicy) settings.setCancellationPolicy(data.cancellationPolicy);
+  const templates = smsTemplatesFrom(data, settings.smsTemplates);
+  if (templates) settings.setSmsTemplates(templates);
+  if (data.smsFooter) settings.setSmsFooter(data.smsFooter);
 }
 
 // The settings row's sms* columns as App's smsTemplates object, keeping

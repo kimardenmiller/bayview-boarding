@@ -1,9 +1,11 @@
 import { useState } from 'react';
 import { formatMoney, formatCancellationPolicy } from '../calc';
 import { useAdminData } from './AdminData';
+import SettingsGate from './SettingsGate';
 
 // Pricing tab: day rate, minimum stay, 2nd+ dog discount, holiday
-// upcharge, cancellation policy. Each field saves on its own.
+// upcharge, cancellation policy. Each field saves on its own. Fields
+// start from the settings row loaded at sign-in (see SettingsGate).
 
 // The cancellation policy editor's 5 number fields, as input strings.
 const POLICY_FIELDS = ['lateHours', 'lastMinuteHours', 'earlyFeePercent', 'lateFeePercent', 'lastMinuteFeePercent'];
@@ -15,14 +17,18 @@ const numberInput = { width: 80, padding: '6px 10px', border: '1.5px solid #D5D9
 const hint = { fontSize: '0.75rem', color: '#6B7A8A', marginTop: 4 };
 
 export default function PricingTab() {
-  const { settings, saveSettings, savingSettings } = useAdminData();
+  return <SettingsGate><PricingEditor /></SettingsGate>;
+}
+
+function PricingEditor() {
+  const { settings, adminSettings: saved, saveSettings, savingSettings } = useAdminData();
   const [settingsError, setSettingsError] = useState('');
   const { rate, minimumStay, multiDogDiscount, holidayUpcharge, cancellationPolicy } = settings;
-  const [editRate, setEditRate] = useState(rate);
-  const [editMinimumStay, setEditMinimumStay] = useState(String(minimumStay));
-  const [editMultiDogDiscount, setEditMultiDogDiscount] = useState(String(multiDogDiscount * 100));
-  const [editHolidayUpcharge, setEditHolidayUpcharge] = useState(String(holidayUpcharge * 100));
-  const [editPolicy, setEditPolicy] = useState(() => policyToStrings(cancellationPolicy));
+  const [editRate, setEditRate] = useState(saved.dayRate);
+  const [editMinimumStay, setEditMinimumStay] = useState(String(saved.minimumStay));
+  const [editMultiDogDiscount, setEditMultiDogDiscount] = useState(String(saved.multiDogDiscount * 100));
+  const [editHolidayUpcharge, setEditHolidayUpcharge] = useState(String(saved.holidayUpcharge * 100));
+  const [editPolicy, setEditPolicy] = useState(() => policyToStrings(saved.cancellationPolicy || cancellationPolicy));
 
   // Every save returns the whole row - reset all fields to what's saved.
   async function save(updates) {

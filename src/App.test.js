@@ -3442,6 +3442,79 @@ describe('Admin — logged in', () => {
     expect(vetEditor.getAllByText('Remove')).toHaveLength(1);
   });
 
+  // Settings load safety (Dec 9, 2026): the settings tabs fill from the
+  // admin-only read made at sign-in, never from App's public read - which
+  // may not have arrived yet, leaving the $105 fallback in place to be
+  // saved over the real day rate.
+  async function loginWithSettingsReads({ publicRead, adminRead }) {
+    mockInvokeDefaults({
+      'admin-data': async () => ({ data: { dogs: SAMPLE_DOGS, totalStays: SAMPLE_TOTAL_STAYS }, error: null }),
+      settings: async (opts) => (opts?.body?.password ? adminRead(opts) : publicRead(opts)),
+    });
+    goToAdminUrl();
+    render(<App />);
+    await userEvent.type(await screen.findByPlaceholderText('Password'), 'correct-password');
+    fireEvent.click(screen.getByText('Sign In'));
+    await screen.findByText('Bayview Boarding — Admin');
+  }
+
+  test('the day rate field starts from the saved rate even when the public settings read never arrived', async () => {
+    await loginWithSettingsReads({
+      publicRead: () => new Promise(() => {}), // still loading - App keeps its $105 fallback
+      adminRead: async () => ({ data: { ...DEFAULT_SETTINGS, dayRate: 140 }, error: null }),
+    });
+    openAdminTab('Pricing');
+    const dayRateEditor = within(document.querySelector('.day-rate-editor'));
+    expect(dayRateEditor.getByRole('spinbutton')).toHaveValue(140);
+    expect(dayRateEditor.getByText(/Current rate: \$140\/day/)).toBeInTheDocument();
+  });
+
+  test('sign-in also updates the live rate the stay cards use, so a bill never defaults to the fallback', async () => {
+    mockInvokeDefaults({
+      'admin-data': async () => ({ data: { dogs: AWAITING_PAYMENT_DOGS, totalStays: 2 }, error: null }),
+      settings: async (opts) => (opts?.body?.password
+        ? { data: { ...DEFAULT_SETTINGS, dayRate: 140 }, error: null }
+        : new Promise(() => {})),
+    });
+    goToAdminUrl();
+    render(<App />);
+    await userEvent.type(await screen.findByPlaceholderText('Password'), 'correct-password');
+    fireEvent.click(screen.getByText('Sign In'));
+    await screen.findByText('Bayview Boarding — Admin');
+    fireEvent.click(within(document.getElementById('admin-panel-stays')).getByRole('tab', { name: /^Awaiting Payment/ }));
+    const card = document.querySelector('.awaiting-payment-section .stay-card');
+    fireEvent.click(within(card).getByText(/Bud — Kim/));
+    fireEvent.click(within(card).getByText('Edit'));
+    expect(within(card).getByText('Daily Rate').closest('.field').querySelector('input')).toHaveValue(140);
+  });
+
+  test('if the settings read fails at sign-in, the settings tabs show Retry instead of editable fields', async () => {
+    let adminReadFails = true;
+    await loginWithSettingsReads({
+      publicRead: async () => ({ data: { ...DEFAULT_SETTINGS }, error: null }),
+      adminRead: async () => (adminReadFails
+        ? { data: null, error: { message: 'network down' } }
+        : { data: { ...DEFAULT_SETTINGS, dayRate: 140 }, error: null }),
+    });
+    // The panel still opens - the stay lists don't depend on settings.
+    expect(document.querySelector('.requests-section')).toBeInTheDocument();
+    expect(screen.getByText(/Couldn't load the saved settings\. Pricing, Content and Messages stay locked/)).toBeInTheDocument();
+    openAdminTab('Pricing');
+    expect(document.querySelector('.day-rate-editor')).not.toBeInTheDocument();
+    expect(document.querySelector('.vet-editor')).not.toBeInTheDocument();
+    expect(document.querySelector('.sms-editor')).not.toBeInTheDocument();
+
+    adminReadFails = false;
+    fireEvent.click(within(document.getElementById('admin-panel-pricing')).getByText('Retry'));
+    const dayRateEditor = within(await waitFor(() => {
+      const el = document.querySelector('.day-rate-editor');
+      expect(el).toBeInTheDocument();
+      return el;
+    }));
+    expect(dayRateEditor.getByRole('spinbutton')).toHaveValue(140);
+    expect(screen.queryByText(/Couldn't load the saved settings/)).not.toBeInTheDocument();
+  });
+
   test('adds a vet clinic to the list, then removes it, before saving', async () => {
     await loginAsAdmin();
     const vetEditor = within(document.querySelector('.vet-editor'));
