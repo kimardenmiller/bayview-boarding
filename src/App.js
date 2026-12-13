@@ -5,6 +5,17 @@ import { SETTINGS } from './settings';
 import aboutPhotoSrc from './aboutPhotoSrc';
 import './App.css';
 
+// Fallback defaults, used until the `settings` Edge Function's response
+// loads (App's useEffect below) and as calcCost's own parameter defaults
+// for direct/pure-function callers (e.g. existing tests). The live,
+// admin-configurable values come from Supabase - see the settings table
+// migration and supabase/functions/settings/index.ts. Split into their
+// own module (Sept 30, 2026, code-splitting - see defaults.js) since
+// both this file and the lazy-loaded AdminPanel.js need them.
+import { DEFAULT_RATE, DEFAULT_MINIMUM_STAY, DEFAULT_MULTI_DOG_DISCOUNT, DEFAULT_HOLIDAY_UPCHARGE, DEFAULT_VETS, DEFAULT_PACKING_LIST, DEFAULT_SMS_TEMPLATES, DEFAULT_SMS_FOOTER, DEFAULT_CANCELLATION_POLICY } from './defaults';
+import { calcCostBreakdown, emptyDog, dogIsComplete } from './calc';
+import Field from './Field';
+
 // A plain public/ path, not a webpack import (Sept 30, 2026, on
 // request - PageSpeed showed a 15.3s mobile LCP). A webpack-imported
 // image only gets a discoverable URL once React has rendered - the
@@ -19,16 +30,6 @@ import './App.css';
 const HERO_DOG_URL = `${process.env.PUBLIC_URL}/img/hero-dog.jpg`;
 
 
-// Fallback defaults, used until the `settings` Edge Function's response
-// loads (App's useEffect below) and as calcCost's own parameter defaults
-// for direct/pure-function callers (e.g. existing tests). The live,
-// admin-configurable values come from Supabase - see the settings table
-// migration and supabase/functions/settings/index.ts. Split into their
-// own module (Sept 30, 2026, code-splitting - see defaults.js) since
-// both this file and the lazy-loaded AdminPanel.js need them.
-import { DEFAULT_RATE, DEFAULT_MINIMUM_STAY, DEFAULT_MULTI_DOG_DISCOUNT, DEFAULT_HOLIDAY_UPCHARGE, DEFAULT_VETS, DEFAULT_PACKING_LIST, DEFAULT_SMS_TEMPLATES, DEFAULT_SMS_FOOTER, DEFAULT_CANCELLATION_POLICY } from './defaults';
-import { calcCostBreakdown, emptyDog, dogIsComplete } from './calc';
-import Field from './Field';
 
 // The booking flow (Owner Info through Sign/Confirmation) and the admin
 // panel are both lazy-loaded (Sept 30, 2026, on request - PageSpeed

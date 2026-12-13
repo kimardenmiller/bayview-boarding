@@ -1641,7 +1641,7 @@ describe('Dog pages', () => {
 
     // Local previews (createObjectURL) show immediately, independent of
     // either upload call resolving.
-    expect(await screen.findAllByAltText(/'s photo/)).toHaveLength(2);
+    expect(await screen.findAllByAltText(/ #\d+$/)).toHaveLength(2);
     await waitFor(() => {
       const calls = supabase.functions.invoke.mock.calls.filter(c => c[0] === 'dog-photos');
       expect(calls.length).toBe(2);
@@ -1655,10 +1655,10 @@ describe('Dog pages', () => {
     fireEvent.click(screen.getByText('Edit'));
     const file = new File(['a'], 'rex.jpg', { type: 'image/jpeg' });
     await userEvent.upload(screen.getByLabelText('Photos (optional)'), file);
-    await screen.findByAltText(/'s photo/);
+    await screen.findByAltText(/ #\d+$/);
 
     fireEvent.click(screen.getByLabelText('Remove photo 1'));
-    expect(screen.queryByAltText(/'s photo/)).not.toBeInTheDocument();
+    expect(screen.queryByAltText(/ #\d+$/)).not.toBeInTheDocument();
   });
 
   test('shows an error but does not block Done if a photo upload fails', async () => {
@@ -2311,8 +2311,8 @@ describe('Admin — logged in — Requests', () => {
     await loginAsAdminWithRequests();
     const card = within(document.querySelector('.requests-section')).getByText('Bud — Kim').closest('.stay-card');
     fireEvent.click(within(card).getByText('View'));
-    expect(within(card).getByAltText("Bud's photo 1")).toHaveAttribute('src', 'https://mock-signed.test/dog-photos/photo-abc.jpg');
-    expect(within(card).getByAltText("Bud's photo 2")).toHaveAttribute('src', 'https://mock-signed.test/dog-photos/photo-def.jpg');
+    expect(within(card).getByAltText('Bud #1')).toHaveAttribute('src', 'https://mock-signed.test/dog-photos/photo-abc.jpg');
+    expect(within(card).getByAltText('Bud #2')).toHaveAttribute('src', 'https://mock-signed.test/dog-photos/photo-def.jpg');
   });
 
   test('no thumbnail row shows on an expanded request with no photos on file', async () => {
@@ -2320,7 +2320,7 @@ describe('Admin — logged in — Requests', () => {
     await loginAsAdminWithRequests(noPhotoDogs);
     const card = within(document.querySelector('.requests-section')).getByText('Bud — Kim').closest('.stay-card');
     fireEvent.click(within(card).getByText('View'));
-    expect(within(card).queryByAltText(/'s photo/)).not.toBeInTheDocument();
+    expect(within(card).queryByAltText(/ #\d+$/)).not.toBeInTheDocument();
   });
 
   test('an expanded request card shows breed, aggression, and health flags - not just photos (Sept 24, 2026, on request)', async () => {
@@ -4225,7 +4225,7 @@ describe('My Stays — profiles, date changes, rebooking (client portal phase 3,
     const calls = mockPortalProfile();
     await openPortal();
     fireEvent.click(screen.getByText("Edit Rex's profile"));
-    expect(screen.getByAltText("Rex's photo 1")).toHaveAttribute('src', 'https://signed.test/rex-1.jpg');
+    expect(screen.getByAltText('Rex #1')).toHaveAttribute('src', 'https://signed.test/rex-1.jpg');
     expect(screen.queryByPlaceholderText('Buddy')).not.toBeInTheDocument(); // name isn't editable here
     fireEvent.change(screen.getByPlaceholderText('Golden Retriever'), { target: { value: 'Lab Mix' } });
     fireEvent.click(screen.getByText('Save Profile'));
@@ -4691,6 +4691,17 @@ describe('Admin — daycare', () => {
     expect(within(card).queryByText('Check-out')).not.toBeInTheDocument();
     fireEvent.click(within(card).getByText('Recalculate'));
     expect(within(card).getByDisplayValue('50.00')).toBeInTheDocument();
+  });
+
+  test('cancelling a daycare day is silent: no text, just the cancellation', async () => {
+    const adminCalls = await login([dog(owner({ daycare_enabled: true }), [daycareStay({ check_in: daysFromToday(3), check_out: daysFromToday(3) }), signedStay])]);
+    const card = document.querySelector('.upcoming-section .stay-card');
+    fireEvent.click(within(card).getByText('View'));
+    fireEvent.click(within(card).getByText('Cancel Stay'));
+    expect(within(card).getByText(/Cancel this daycare day\. No text is sent\./)).toBeInTheDocument();
+    fireEvent.click(within(card).getByText('Confirm Cancellation'));
+    await waitFor(() => expect(adminCalls.find(c => c.action === 'cancelStay')).toMatchObject({ stayId: 'stay-daycare' }));
+    expect(supabase.functions.invoke).not.toHaveBeenCalledWith('send-confirmation', expect.anything());
   });
 
   test('the Daycare Billing template is on the Messages tab', async () => {

@@ -69,7 +69,7 @@ export default function DogProfileFields({ dog, onField, errors, showName = true
               <div key={i} style={{ position: 'relative' }}>
                 <img
                   src={p.previewUrl}
-                  alt={`${dog.name || 'Dog'}'s photo ${i + 1}`}
+                  alt={`${dog.name || 'Dog'} #${i + 1}`}
                   className="dog-photo-thumb dog-photo-thumb--lg"
                   style={{ opacity: p.uploading ? 0.6 : 1 }}
                 />

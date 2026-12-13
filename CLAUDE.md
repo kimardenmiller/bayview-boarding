@@ -142,7 +142,7 @@ Kim Miller and Estee Fletter at 210 Bayview Drive, San Rafael, CA.
   2026): owners.daycare_enabled (default false) + daycare_rate
   override; only when on can admin "Book daycare (admin only)" (admin-
   data bookDaycare) - one date, start/end time, approved at once, NO
-  texts of any kind, one timed calendar event (kept in
+  texts of any kind (Cancel Stay on a daycare day is silent too, Dec 12), one timed calendar event (kept in
   calendar_dropoff_event_id), signature "Booked by admin" +
   stays.waiver_stay_id pointing at the owner's latest signed boarding
   stay, cost = rate x dogs with the 2nd-dog discount, the rate saved as

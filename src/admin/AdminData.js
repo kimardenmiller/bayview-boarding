@@ -382,20 +382,27 @@ function useStayActions({ api, applyDogs, settings, adminSettings }) {
     const fee = Number(cancelFeeDrafts[stay.id]);
     setCancelSendingId(stay.id);
     setStatus(setCancelStatus, stay.id, null);
-    const sms = await api.text({
-      type: 'cancelled', owner_name: stay.ownerName, owner_phone: stay.ownerPhone,
-      dog_name: stay.dogNames.join(' & '), check_in: stay.check_in, check_out: stay.check_out,
-      cancellation_fee: fee, message_template: smsTemplates.cancelled,
-    });
-    if (sms.error) {
-      setCancelSendingId(null);
-      setStatus(setCancelStatus, stay.id, 'Failed to send. Please try again.');
-      return;
+    // Daycare is silent (Dec 12, 2026, on request) - owners never get a
+    // daycare text of any kind, so cancelling one just saves.
+    const isDaycare = stay.stay_type === 'daycare';
+    if (!isDaycare) {
+      const sms = await api.text({
+        type: 'cancelled', owner_name: stay.ownerName, owner_phone: stay.ownerPhone,
+        dog_name: stay.dogNames.join(' & '), check_in: stay.check_in, check_out: stay.check_out,
+        cancellation_fee: fee, message_template: smsTemplates.cancelled,
+      });
+      if (sms.error) {
+        setCancelSendingId(null);
+        setStatus(setCancelStatus, stay.id, 'Failed to send. Please try again.');
+        return;
+      }
     }
     const { data, error } = await api.admin('cancelStay', { stayId: stay.id, cancellationFee: fee });
     setCancelSendingId(null);
     if (error) {
-      setStatus(setCancelStatus, stay.id, 'Texted, but failed to save the cancellation - it may still show as booked.');
+      setStatus(setCancelStatus, stay.id, isDaycare
+        ? 'Failed to cancel. Please try again.'
+        : 'Texted, but failed to save the cancellation - it may still show as booked.');
       return;
     }
     setCancelingStayId(null);

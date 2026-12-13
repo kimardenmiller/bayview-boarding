@@ -23,7 +23,7 @@ function PhotoRow({ stay }) {
   return (
     <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 6, marginBottom: 6 }}>
       {photoEntries.map((p, i) => (
-        <img key={i} src={p.photoUrl} alt={`${p.name}'s photo ${p.photoIndex}`} className="dog-photo-thumb" />
+        <img key={i} src={p.photoUrl} alt={`${p.name} #${p.photoIndex}`} className="dog-photo-thumb" />
       ))}
     </div>
   );
@@ -450,7 +450,9 @@ export function StayCard({ stay: s, summary }) {
             return (
               <div style={{ marginTop: 10, padding: 10, border: '1.5px solid #D5D9DE', borderRadius: 8 }}>
                 <div className="stay-meta">
-                  Cancel this stay and text {s.ownerName} that it's cancelled. Policy: {percent}% of the ${formatMoney(s.estimated_cost)} estimate - change the fee if you like ($0 for no fee).
+                  {s.stay_type === 'daycare'
+                    ? 'Cancel this daycare day. No text is sent.'
+                    : `Cancel this stay and text ${s.ownerName} that it's cancelled.`} Policy: {percent}% of the ${formatMoney(s.estimated_cost)} estimate - change the fee if you like ($0 for no fee).
                 </div>
                 <div style={{ display: 'flex', gap: 8, alignItems: 'center', marginTop: 8, flexWrap: 'wrap' }}>
                   <label htmlFor={`cancel-fee-${s.id}`} style={{ fontSize: '0.85rem' }}>Cancellation fee</label>
