@@ -850,6 +850,19 @@ server-side rendering, so a crawler that doesn't execute JS still sees
 only an empty shell - true SEO here is inherently limited by that, not
 something this pass changes.
 
+**Dark color scheme** (Dec 13, 2026, on request): the site's default
+look is now dark - the exact colors Kim's browser showed when it
+auto-darkened the old light theme, sampled from his screenshot. Panels/
+cards/inputs #1C1E1F, page background and section boxes #342A19
+(dark brown), dividers #4F422B, input borders #3D3F42, headings/labels
+#A3B5C5, body text #C3BFBB, secondary text #938A7E, warning boxes
+#DB9A6C on #3D3007. Navy #2C3E50 stays as the header bar/primary button
+fill; sage, orange and red accents are unchanged. index.css sets
+`color-scheme: dark` (and index.html a matching meta tag) so browsers
+don't darken it a second time and native inputs/date pickers render
+dark. The light-to-dark mapping was applied per property (text vs
+background vs border), since the same old hex played different roles.
+
 **Favicon** (Sept 26, 2026, on request - "I see you came up with one,
 but it does not fit dog boarding," referring to CRA's own stock React-
 logo default, left untouched since the original scaffold; briefly a

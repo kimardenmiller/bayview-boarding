@@ -141,7 +141,7 @@ function CostInput({ stay: s }) {
         type="number"
         value={billingFieldFor(s, 'finalCost', s.estimated_cost != null ? String(s.estimated_cost) : '')}
         onChange={e => updateBillingField(s.id, 'finalCost', e.target.value)}
-        style={{ width: 80, padding: '6px 10px', border: '1.5px solid #D5D9DE', borderRadius: 6, fontSize: '0.85rem' }}
+        style={{ width: 80, padding: '6px 10px', border: '1.5px solid #3D3F42', borderRadius: 6, fontSize: '0.85rem' }}
       />
       <button className="btn-secondary" style={smallBtn} onClick={() => recalculateBilling(s)}>Recalculate</button>
     </div>
@@ -225,7 +225,7 @@ export function RequestCard({ stay: s }) {
                   placeholder="Reason for declining (optional, included in the text if you deny)"
                   value={denyReasonDrafts[s.id] || ''}
                   onChange={e => setDenyReasonDrafts(prev => ({ ...prev, [s.id]: e.target.value }))}
-                  style={{ width: '100%', padding: '6px 10px', border: '1.5px solid #D5D9DE', borderRadius: 6, fontSize: '0.85rem' }}
+                  style={{ width: '100%', padding: '6px 10px', border: '1.5px solid #3D3F42', borderRadius: 6, fontSize: '0.85rem' }}
                 />
               </div>
               <div style={{ display: 'flex', gap: 8, alignItems: 'center', marginTop: 8, flexWrap: 'wrap' }}>
@@ -448,7 +448,7 @@ export function StayCard({ stay: s, summary }) {
             const draft = cancelFeeDrafts[s.id] ?? '';
             const feeValid = draft.trim() !== '' && Number.isFinite(Number(draft)) && Number(draft) >= 0;
             return (
-              <div style={{ marginTop: 10, padding: 10, border: '1.5px solid #D5D9DE', borderRadius: 8 }}>
+              <div style={{ marginTop: 10, padding: 10, border: '1.5px solid #3D3F42', borderRadius: 8 }}>
                 <div className="stay-meta">
                   {s.stay_type === 'daycare'
                     ? 'Cancel this daycare day. No text is sent.'
@@ -463,7 +463,7 @@ export function StayCard({ stay: s, summary }) {
                     min="0"
                     value={draft}
                     onChange={e => setCancelFeeDrafts(prev => ({ ...prev, [s.id]: e.target.value }))}
-                    style={{ width: 90, padding: '6px 10px', border: '1.5px solid #D5D9DE', borderRadius: 6, fontSize: '0.85rem' }}
+                    style={{ width: 90, padding: '6px 10px', border: '1.5px solid #3D3F42', borderRadius: 6, fontSize: '0.85rem' }}
                   />
                   <button
                     className="btn-primary"

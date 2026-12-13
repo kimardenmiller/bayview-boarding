@@ -79,7 +79,7 @@ export default function DogProfileFields({ dog, onField, errors, showName = true
                   onClick={() => removePhoto(i)}
                   style={{ position: 'absolute', top: -7, right: -7, width: 20, height: 20, borderRadius: '50%', border: 'none', background: '#C0392B', color: '#fff', fontSize: '0.72rem', lineHeight: '20px', padding: 0, cursor: 'pointer' }}
                 >×</button>
-                {p.uploading && <div style={{ fontSize: '0.7rem', color: '#6B7A8A', marginTop: 2 }}>Uploading...</div>}
+                {p.uploading && <div style={{ fontSize: '0.7rem', color: '#938A7E', marginTop: 2 }}>Uploading...</div>}
                 {p.error && <div className="field-error" style={{ fontSize: '0.72rem', marginTop: 2 }}>{p.error}</div>}
               </div>
             ))}

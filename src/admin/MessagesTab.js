@@ -23,9 +23,9 @@ export const TEMPLATE_LABELS = [
   { key: 'daycareBilling', label: 'Daycare Billing' },
 ];
 
-const textarea = { width: '100%', padding: '8px 10px', border: '1.5px solid #D5D9DE', borderRadius: 6, fontSize: '0.82rem', fontFamily: 'inherit' };
-const heading = { fontSize: '0.8rem', fontWeight: 500, color: '#2C3E50', marginBottom: 4 };
-const note = { fontSize: '0.72rem', color: '#6B7A8A', marginBottom: 4 };
+const textarea = { width: '100%', padding: '8px 10px', border: '1.5px solid #3D3F42', borderRadius: 6, fontSize: '0.82rem', fontFamily: 'inherit' };
+const heading = { fontSize: '0.8rem', fontWeight: 500, color: '#A3B5C5', marginBottom: 4 };
+const note = { fontSize: '0.72rem', color: '#938A7E', marginBottom: 4 };
 
 export default function MessagesTab() {
   return <SettingsGate><MessagesEditor /></SettingsGate>;
@@ -62,7 +62,7 @@ function MessagesEditor() {
     <>
       <div className="rate-setting sms-editor">
         <label className="field-label">SMS Message Templates</label>
-        <div style={{ fontSize: '0.72rem', color: '#6B7A8A', marginBottom: 10 }}>
+        <div style={{ fontSize: '0.72rem', color: '#938A7E', marginBottom: 10 }}>
           Placeholders: {'{firstName} {dogName} {dogVerb} {dropDate} {dropTime} {pickDate} {pickTime} {estimatedCost} {finalCost} {billingBreakdown} {packingList} {primaryManagerPhone} {secondaryManagerPhone} {denialReason} (Booking Declined only) {cancellationFeeNote} (Stay Cancelled only)'}
         </div>
 

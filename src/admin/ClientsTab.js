@@ -123,7 +123,7 @@ function StatementBox({ client: c }) {
         <>
           <div className="stay-meta" style={{ whiteSpace: 'pre-line' }}>{lines}</div>
           <div className="stay-meta" style={{ fontWeight: 600 }}>Total: ${formatMoney(total)}</div>
-          <div style={{ fontSize: '0.75rem', color: '#6B7A8A', marginTop: 4 }}>
+          <div style={{ fontSize: '0.75rem', color: '#938A7E', marginTop: 4 }}>
             One text listing every stay above, then they all move to Awaiting Payment. Current and upcoming stays aren't included.
           </div>
         </>
@@ -215,7 +215,7 @@ function DaycareBox({ client: c }) {
         />
         Daycare enabled
       </label>
-      <div style={{ fontSize: '0.75rem', color: '#6B7A8A', marginTop: 4 }}>
+      <div style={{ fontSize: '0.75rem', color: '#938A7E', marginTop: 4 }}>
         Off for every owner unless you turn it on. Owners never see daycare in My Stays. Only admins can book it.
       </div>
 
@@ -230,7 +230,7 @@ function DaycareBox({ client: c }) {
           placeholder={`Default ${formatMoney(defaultRate)}`}
           value={rateDraft}
           onChange={e => setRateDraft(e.target.value)}
-          style={{ width: 110, padding: '6px 10px', border: '1.5px solid #D5D9DE', borderRadius: 6, fontSize: '0.85rem' }}
+          style={{ width: 110, padding: '6px 10px', border: '1.5px solid #3D3F42', borderRadius: 6, fontSize: '0.85rem' }}
         />
         <button
           className="btn-secondary"
@@ -240,7 +240,7 @@ function DaycareBox({ client: c }) {
         >
           Save Rate
         </button>
-        <span style={{ fontSize: '0.75rem', color: '#6B7A8A' }}>Leave blank for the default</span>
+        <span style={{ fontSize: '0.75rem', color: '#938A7E' }}>Leave blank for the default</span>
       </div>
 
       {c.daycareEnabled && !booking && (
@@ -293,7 +293,7 @@ function BookDaycareForm({ client: c, rate, multiDogDiscount, onDone }) {
   }
 
   return (
-    <div className="daycare-booking" style={{ marginTop: 10, padding: 10, border: '1.5px solid #D5D9DE', borderRadius: 8 }}>
+    <div className="daycare-booking" style={{ marginTop: 10, padding: 10, border: '1.5px solid #3D3F42', borderRadius: 8 }}>
       <div className="stay-meta" style={{ fontWeight: 600 }}>Book daycare (admin only)</div>
       <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', margin: '6px 0' }}>
         {c.dogs.map(d => (
@@ -324,7 +324,7 @@ function BookDaycareForm({ client: c, rate, multiDogDiscount, onDone }) {
         placeholder="Notes (optional)"
         value={notes}
         onChange={e => setNotes(e.target.value)}
-        style={{ width: '100%', padding: '6px 10px', border: '1.5px solid #D5D9DE', borderRadius: 6, fontSize: '0.85rem' }}
+        style={{ width: '100%', padding: '6px 10px', border: '1.5px solid #3D3F42', borderRadius: 6, fontSize: '0.85rem' }}
       />
       <div className="stay-meta" style={{ marginTop: 6 }}>
         {dogIds.length === 0

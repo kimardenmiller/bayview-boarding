@@ -8,7 +8,7 @@ import { useAdminData } from './AdminData';
 // bottom of the admin panel, moved here unchanged.
 
 const smallBtn = { padding: '4px 10px', fontSize: '0.78rem' };
-const textInput = { flex: 1, padding: '6px 10px', border: '1.5px solid #D5D9DE', borderRadius: 6, fontSize: '0.9rem' };
+const textInput = { flex: 1, padding: '6px 10px', border: '1.5px solid #3D3F42', borderRadius: 6, fontSize: '0.9rem' };
 
 export default function IdeasTestersTab() {
   return (
@@ -159,7 +159,7 @@ function Testers() {
 
       <div className="rate-setting">
         <label className="field-label">Broadcast a Message</label>
-        <div style={{ fontSize: '0.72rem', color: '#6B7A8A', marginBottom: 8 }}>
+        <div style={{ fontSize: '0.72rem', color: '#938A7E', marginBottom: 8 }}>
           Each active tester gets their own text starting "Hi [their name], " followed by
           whatever's below - a suggested starting point, fully editable before you send.
         </div>
@@ -167,7 +167,7 @@ function Testers() {
           value={broadcastMessage}
           onChange={e => { setDraft(e.target.value); setBroadcastSaveStatus('idle'); }}
           rows={5}
-          style={{ width: '100%', padding: '8px 10px', border: '1.5px solid #D5D9DE', borderRadius: 6, fontSize: '0.85rem', fontFamily: 'inherit' }}
+          style={{ width: '100%', padding: '8px 10px', border: '1.5px solid #3D3F42', borderRadius: 6, fontSize: '0.85rem', fontFamily: 'inherit' }}
         />
         <div style={{ marginTop: 8, display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
           <button

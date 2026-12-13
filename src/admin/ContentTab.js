@@ -9,8 +9,8 @@ import SettingsGate from './SettingsGate';
 // Upload/Remove are immediate, since they touch real Storage files.
 // Lists start from the settings row loaded at sign-in (see SettingsGate).
 
-const textInput = { flex: 1, padding: '6px 10px', border: '1.5px solid #D5D9DE', borderRadius: 6, fontSize: '0.9rem' };
-const rowInput = { flex: 1, padding: '4px 8px', border: '1.5px solid #D5D9DE', borderRadius: 6, fontSize: '0.85rem', fontFamily: 'inherit' };
+const textInput = { flex: 1, padding: '6px 10px', border: '1.5px solid #3D3F42', borderRadius: 6, fontSize: '0.9rem' };
+const rowInput = { flex: 1, padding: '4px 8px', border: '1.5px solid #3D3F42', borderRadius: 6, fontSize: '0.85rem', fontFamily: 'inherit' };
 const smallBtn = { padding: '4px 10px', fontSize: '0.78rem' };
 const arrowBtn = { padding: '4px 8px', fontSize: '0.78rem' };
 
@@ -191,7 +191,7 @@ function ContentEditor() {
             disabled={uploadingPhoto}
             onChange={e => { const file = e.target.files?.[0]; e.target.value = ''; uploadPhoto(file); }}
           />
-          {uploadingPhoto && <span style={{ fontSize: '0.78rem', color: '#6B7A8A' }}>Uploading...</span>}
+          {uploadingPhoto && <span style={{ fontSize: '0.78rem', color: '#938A7E' }}>Uploading...</span>}
         </div>
         {photoActionError && <div className="field-error" style={{ marginTop: 6 }}>{photoActionError}</div>}
         <div style={{ marginTop: 8 }}>

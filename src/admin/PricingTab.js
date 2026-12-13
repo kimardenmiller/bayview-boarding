@@ -15,8 +15,8 @@ function policyToStrings(policy) {
   return Object.fromEntries(POLICY_FIELDS.map(k => [k, String(policy[k])]));
 }
 
-const numberInput = { width: 80, padding: '6px 10px', border: '1.5px solid #D5D9DE', borderRadius: 6, fontSize: '0.95rem' };
-const hint = { fontSize: '0.75rem', color: '#6B7A8A', marginTop: 4 };
+const numberInput = { width: 80, padding: '6px 10px', border: '1.5px solid #3D3F42', borderRadius: 6, fontSize: '0.95rem' };
+const hint = { fontSize: '0.75rem', color: '#938A7E', marginTop: 4 };
 
 export default function PricingTab() {
   return <SettingsGate><PricingEditor /></SettingsGate>;

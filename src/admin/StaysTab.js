@@ -9,7 +9,7 @@ import { formatDate, formatMoney, formatShortDate, formatTime12h } from '../calc
 // Every sub-tab stays mounted (just hidden), so an open card or an
 // unsaved edit survives switching between them.
 
-const hint = { fontSize: '0.75rem', color: '#6B7A8A', marginTop: 4 };
+const hint = { fontSize: '0.75rem', color: '#938A7E', marginTop: 4 };
 
 function Badge({ count }) {
   if (!count) return null;

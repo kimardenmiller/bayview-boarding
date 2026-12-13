@@ -1,18 +1,25 @@
 *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
 
 :root {
-  --slate:    #2C3E50;
+  /* Dark scheme (Dec 13, 2026, on request) - the colors Kim's browser
+     showed when it auto-darkened the old light theme, made the default.
+     color-scheme tells browsers the page is already dark, so they don't
+     darken it again, and gives native inputs/date pickers/scrollbars
+     their dark look. */
+  color-scheme: dark;
+  --slate:    #2C3E50;  /* header bar, primary buttons (fill) */
   --slate-lt: #3D5166;
+  --heading:  #A3B5C5;  /* headings, labels, links-as-text */
   --sage:     #7D9B76;
   --sage-lt:  #A8C4A2;
-  --sand:     #F5F0E8;
-  --sand-dk:  #EAE3D6;
-  --white:    #FFFFFF;
-  --ink:      #1A2530;
-  --muted:    #6B7A8A;
+  --sand:     #342A19;  /* page background, section boxes */
+  --sand-dk:  #4F422B;  /* dividers */
+  --white:    #1C1E1F;  /* panels, cards, inputs */
+  --ink:      #C3BFBB;  /* body text */
+  --muted:    #938A7E;  /* secondary text */
   --danger:   #C0392B;
   --radius:   10px;
-  --shadow:   0 2px 12px rgba(44,62,80,0.10);
+  --shadow:   0 2px 12px rgba(0,0,0,0.35);
 }
 
 body {
@@ -27,3 +34,4 @@ body {
 
 input, textarea, select { font-family: 'Inter', sans-serif; font-size: 16px; }
 button { font-family: 'Inter', sans-serif; cursor: pointer; }
+::placeholder { color: #61605C; opacity: 1; }
