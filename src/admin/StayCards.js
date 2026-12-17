@@ -29,11 +29,12 @@ function PhotoRow({ stay }) {
   );
 }
 
-// A daycare day has no signature of its own (Dec 9, 2026) - it points at
-// the owner's most recent signed waiver, shown here.
+// An admin-booked stay - a daycare day (Dec 9, 2026) or an overnight
+// stay (Dec 14, 2026) - has no signature of its own; it points at the
+// owner's most recent signed waiver, shown here.
 function WaiverToggle({ stay }) {
   const { expandedWaiver, setExpandedWaiver, lists } = useAdminData();
-  if (stay.stay_type === 'daycare') {
+  if (stay.waiver_stay_id || stay.stay_type === 'daycare') {
     const signed = stay.waiver_stay_id ? lists.stayById.get(stay.waiver_stay_id) : null;
     if (!signed) return null;
     return (

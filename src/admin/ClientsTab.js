@@ -1,13 +1,15 @@
 import { useState } from 'react';
-import { buildStatement, calcAge, calcDaycareCost, formatDate, formatMoney, todayISO } from '../calc';
+import { buildStatement, calcAge, calcCostBreakdown, calcDaycareCost, formatDate, formatMoney, isoFromLocalDate, todayISO } from '../calc';
+import CostBreakdown from '../CostBreakdown';
 import Field from '../Field';
 import { DEFAULT_DAYCARE_RATE } from '../defaults';
 import { useAdminData } from './AdminData';
 import { RequestCard, StayCard } from './StayCards';
 
 // Clients tab (Dec 9, 2026): search every owner by name, dog or phone,
-// then open their page - contact info, dogs, daycare (switch, rate and
-// booking - admin only), Send Statement, every stay (the same stay cards
+// then open their page - contact info, dogs, Book a stay (overnight,
+// any owner - Dec 14, 2026), daycare (switch, rate and booking - admin
+// only), Send Statement, every stay (the same stay cards
 // as the Stays tab) and their signed waivers.
 // Past Stays rows open the same page (openClient in AdminData).
 
@@ -87,6 +89,8 @@ function ClientPage({ client: c, onBack }) {
           </div>
         ))}
       </div>
+
+      <BookStayBox client={c} />
 
       <DaycareBox client={c} />
 
@@ -172,6 +176,133 @@ function SignedWaivers({ stays }) {
           )}
         </div>
       ))}
+    </div>
+  );
+}
+
+// Admin-booked overnight stay (Dec 14, 2026 - Suggested by Estee: "Add a
+// feature so admin can book a dog's overnight stay"). Any owner with a
+// signed waiver on file. Approved at once (3 calendar events), priced
+// with the same math as the booking form, then the normal booking
+// confirmation text goes out - after the save, since the stay has to
+// exist first. The 24-hour and 2-hour reminders follow from the cron like
+// any approved stay.
+function BookStayBox({ client: c }) {
+  const [booking, setBooking] = useState(false);
+  const [status, setStatus] = useState('');
+  return (
+    <div className="rate-setting client-book-stay">
+      <label className="field-label">Overnight Stay</label>
+      {!booking && (
+        <button className="btn-primary" style={smallBtn} disabled={!c.id || c.dogs.length === 0} onClick={() => { setBooking(true); setStatus(''); }}>
+          Book a stay (admin)
+        </button>
+      )}
+      {booking && <BookStayForm client={c} onDone={msg => { setBooking(false); setStatus(msg || ''); }} />}
+      {status && (
+        <div className={/failed|didn't/i.test(status) ? 'field-error' : 'stay-meta'} style={{ fontSize: '0.78rem', marginTop: 6 }}>{status}</div>
+      )}
+    </div>
+  );
+}
+
+function BookStayForm({ client: c, onDone }) {
+  const { api, applyDogs, settings } = useAdminData();
+  const { rate, multiDogDiscount, holidayUpcharge, minimumStay, smsTemplates } = settings;
+  const [dogIds, setDogIds] = useState(() => c.dogs.map(d => d.id));
+  const [checkIn, setCheckIn] = useState(todayISO());
+  const [checkOut, setCheckOut] = useState(() => { const d = new Date(); d.setDate(d.getDate() + 1); return isoFromLocalDate(d); });
+  const [dropTime, setDropTime] = useState('09:00');
+  const [pickupTime, setPickupTime] = useState('17:00');
+  const [notes, setNotes] = useState('');
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState('');
+
+  const breakdown = dogIds.length > 0
+    ? calcCostBreakdown(checkIn, checkOut, dropTime, pickupTime, rate, dogIds.length, multiDogDiscount, holidayUpcharge, minimumStay)
+    : null;
+  const pickupBeforeDrop = checkIn && checkOut && dropTime && pickupTime && `${checkOut}T${pickupTime}` <= `${checkIn}T${dropTime}`;
+  const valid = dogIds.length > 0 && !!breakdown && !pickupBeforeDrop;
+  const dogNames = c.dogs.filter(d => dogIds.includes(d.id)).map(d => d.name);
+
+  async function book() {
+    setSaving(true);
+    setError('');
+    const { data, error: err } = await api.admin('bookStay', {
+      ownerId: c.id, dogIds, checkIn, checkOut, dropTime, pickupTime,
+      estimatedCost: breakdown.total, notes: notes.trim() || null,
+    });
+    if (err) {
+      setSaving(false);
+      setError(err === 'Request failed' ? 'Failed to book. Please try again.' : err);
+      return;
+    }
+    applyDogs(data);
+    const sms = await api.text({
+      type: 'confirmation', owner_name: c.name, owner_phone: c.phone,
+      dog_name: dogNames.join(' & '), check_in: checkIn, check_out: checkOut,
+      drop_time: dropTime, pickup_time: pickupTime, estimated_cost: breakdown.total,
+      message_template: smsTemplates.confirmation,
+    });
+    setSaving(false);
+    const dates = `${formatDate(checkIn)} – ${formatDate(checkOut)}`;
+    onDone(sms.error
+      ? `Booked ${dates}, but the confirmation text didn't send. Please text them yourself.`
+      : `Booked ${dates}. Confirmation text sent.`);
+  }
+
+  return (
+    <div className="stay-booking" style={{ marginTop: 6, padding: 10, border: '1.5px solid #3D3F42', borderRadius: 8 }}>
+      <div className="stay-meta" style={{ fontWeight: 600 }}>Book a stay (admin)</div>
+      <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', margin: '6px 0' }}>
+        {c.dogs.map(d => (
+          <label key={d.id} style={{ display: 'flex', gap: 6, alignItems: 'center', fontSize: '0.9rem' }}>
+            <input
+              type="checkbox"
+              checked={dogIds.includes(d.id)}
+              onChange={e => setDogIds(ids => (e.target.checked ? [...ids, d.id] : ids.filter(id => id !== d.id)))}
+            />
+            {d.name}
+          </label>
+        ))}
+      </div>
+      <div className="field-row">
+        <Field label="Drop-off date">
+          <input type="date" aria-label="Stay drop-off date" value={checkIn} onChange={e => setCheckIn(e.target.value)} />
+        </Field>
+        <Field label="Drop-off time">
+          <input type="time" aria-label="Stay drop-off time" value={dropTime} onChange={e => setDropTime(e.target.value)} />
+        </Field>
+      </div>
+      <div className="field-row">
+        <Field label="Pickup date">
+          <input type="date" aria-label="Stay pickup date" value={checkOut} onChange={e => setCheckOut(e.target.value)} />
+        </Field>
+        <Field label="Pickup time">
+          <input type="time" aria-label="Stay pickup time" value={pickupTime} onChange={e => setPickupTime(e.target.value)} />
+        </Field>
+      </div>
+      <input
+        placeholder="Notes (optional)"
+        value={notes}
+        onChange={e => setNotes(e.target.value)}
+        style={{ width: '100%', padding: '6px 10px', border: '1.5px solid #3D3F42', borderRadius: 6, fontSize: '0.85rem' }}
+      />
+      {dogIds.length === 0 && <div className="stay-meta" style={{ marginTop: 6 }}>Pick at least one dog.</div>}
+      {pickupBeforeDrop && <div className="field-error" style={{ fontSize: '0.78rem' }}>Pickup must be after drop-off.</div>}
+      {valid && (
+        <div style={{ marginTop: 6 }}>
+          <CostBreakdown breakdown={breakdown} multiDogDiscount={multiDogDiscount} />
+          <div className="stay-meta">Approved right away. The booking confirmation text goes to {c.phone || 'the owner'}.</div>
+        </div>
+      )}
+      <div style={{ display: 'flex', gap: 8, alignItems: 'center', marginTop: 8, flexWrap: 'wrap' }}>
+        <button className="btn-primary" style={smallBtn} disabled={!valid || saving} onClick={book}>
+          {saving ? 'Booking...' : 'Book Stay'}
+        </button>
+        <button className="btn-secondary" style={smallBtn} disabled={saving} onClick={() => onDone('')}>Cancel</button>
+        {error && <span className="field-error" style={{ fontSize: '0.78rem' }}>{error}</span>}
+      </div>
     </div>
   );
 }

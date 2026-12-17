@@ -1248,6 +1248,59 @@ Deno.test('bookDaycare refuses an owner with no signed waiver, a dog that is not
   }
 });
 
+// ── Admin-booked overnight stays (Dec 14, 2026) ────────────────────────
+const BOOK_STAY = {
+  password: ADMIN_PASSWORD, action: 'bookStay', ownerId: 'owner-1', dogIds: ['dog-1', 'dog-2'],
+  checkIn: '2026-10-01', checkOut: '2026-10-03', dropTime: '09:00', pickupTime: '17:00', estimatedCost: 413.25, notes: '  Loochu overnight  ',
+};
+
+Deno.test('bookStay saves an approved boarding stay with the given cost, signed "Booked by admin" against the latest waiver', async () => {
+  // Daycare switch off: bookStay doesn't care, it's for every owner.
+  const stub = daycareStub({ daycareEnabled: false });
+  try {
+    const res = await handleRequest(postRequest(BOOK_STAY));
+    assertEquals(res.status, 200);
+    const stay = stub.calls.find((c) => c.table === 'stays' && c.method === 'POST')!.body as Record<string, unknown>;
+    assertEquals(stay.stay_type, 'boarding');
+    assertEquals(stay.approval_status, 'approved');
+    assertEquals(typeof stay.approved_at, 'string');
+    assertEquals(stay.check_in, '2026-10-01');
+    assertEquals(stay.check_out, '2026-10-03');
+    assertEquals(stay.estimated_cost, 413.25);
+    assertEquals(stay.number_of_dogs, 2);
+    assertEquals(stay.notes, 'Loochu overnight');
+    assertEquals(stay.signature, 'Booked by admin');
+    assertEquals(stay.waiver_stay_id, 'stay-signed');
+    assertEquals('day_rate' in stay, false);
+    const links = stub.calls.find((c) => c.table === 'stay_dogs' && c.method === 'POST')!.body as Record<string, unknown>[];
+    assertEquals(links.map((l) => l.name), ['Rex', 'Bud']);
+  } finally {
+    stub.restore();
+  }
+});
+
+Deno.test('bookStay refuses no signed waiver, a dog that is not theirs, pickup before drop-off, or a missing cost - saving nothing', async () => {
+  let stub = daycareStub({ waiverStayId: null });
+  try {
+    assertEquals((await handleRequest(postRequest(BOOK_STAY))).status, 409);
+    assertEquals(stub.calls.some((c) => c.table === 'stays' && c.method === 'POST'), false);
+  } finally {
+    stub.restore();
+  }
+  stub = daycareStub({ dogIds: ['dog-1'] });
+  try {
+    assertEquals((await handleRequest(postRequest(BOOK_STAY))).status, 400);
+    const one = { ...BOOK_STAY, dogIds: ['dog-1'] };
+    assertEquals((await handleRequest(postRequest({ ...one, checkOut: '2026-09-30' }))).status, 400);
+    assertEquals((await handleRequest(postRequest({ ...one, checkOut: '2026-10-01', pickupTime: '08:00' }))).status, 400);
+    assertEquals((await handleRequest(postRequest({ ...one, estimatedCost: undefined }))).status, 400);
+    assertEquals((await handleRequest(postRequest({ ...one, dogIds: [] }))).status, 400);
+    assertEquals(stub.calls.some((c) => c.table === 'stays' && c.method === 'POST'), false);
+  } finally {
+    stub.restore();
+  }
+});
+
 Deno.test('editStay on a daycare day keeps check-out on the check-in date and updates its one calendar event', async () => {
   const stub = stubSupabase({
     stayRow: { ...DEFAULT_STAY_ROW, approval_status: 'approved', stay_type: 'daycare', check_out: '2026-10-01', calendar_dropoff_event_id: 'ev-1' },

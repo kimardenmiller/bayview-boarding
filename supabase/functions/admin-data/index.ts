@@ -461,22 +461,76 @@ export async function handleRequest(req: Request): Promise<Response> {
       }
     }
 
+    // Shared by bookDaycare and bookStay: an admin-booked stay has no
+    // signature of its own - it's signed "Booked by admin" and points
+    // (waiver_stay_id) at the owner's most recent stay with a signed
+    // waiver. Loads the owner's chosen dogs and that waiver stay, or
+    // returns an error Response.
+    const isTime = (v: unknown) => typeof v === "string" && /^\d{2}:\d{2}(:\d{2})?$/.test(v);
+    const isDate = (v: unknown) => typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v);
+    async function loadAdminBooking(ownerId: string, ids: string[]): Promise<
+      { error: Response } | { dogs: Array<Record<string, unknown>>; waiverStayId: string }
+    > {
+      const { data: dogRows, error: dogsErr } = await supabase.from("dogs")
+        .select("id, name, breed, dob, spay_neuter, aggression_history, aggression_detail, health_concerns, health_detail, photo_paths")
+        .eq("owner_id", ownerId).in("id", ids);
+      if (dogsErr) throw dogsErr;
+      const dogs = (dogRows ?? []) as Array<Record<string, unknown>>;
+      if (dogs.length !== ids.length) return { error: json({ error: "Those dogs don't all belong to this owner." }, 400) };
+
+      const { data: waiverRows, error: waiverErr } = await supabase.from("stays")
+        .select("id").eq("owner_id", ownerId).eq("stay_type", "boarding").not("waiver_snapshot", "is", null)
+        .order("submitted_at", { ascending: false }).limit(1);
+      if (waiverErr) throw waiverErr;
+      const waiverStayId = (waiverRows ?? [])[0]?.id as string | undefined;
+      if (!waiverStayId) return { error: json({ error: "This owner has no signed waiver on file yet - they need to book a stay first." }, 409) };
+      return { dogs, waiverStayId };
+    }
+
+    // Inserts an admin-booked, already-approved stay, freezes each dog's
+    // current profile onto it like a booking does, and creates its
+    // calendar event(s). Returns the new stay's id.
+    async function insertAdminStay(fields: Record<string, unknown>, dogs: Array<Record<string, unknown>>, waiverStayId: string): Promise<string> {
+      const { data: inserted, error: insertErr } = await supabase.from("stays").insert({
+        ...fields,
+        number_of_dogs: dogs.length,
+        signature: "Booked by admin",
+        approval_status: "approved",
+        approved_at: new Date().toISOString(),
+        waiver_stay_id: waiverStayId,
+      }).select("id");
+      if (insertErr) throw insertErr;
+      const newStayId = (inserted as { id: string }[])[0].id;
+
+      const { error: linkErr } = await supabase.from("stay_dogs").insert(dogs.map((d) => ({
+        stay_id: newStayId, dog_id: d.id, name: d.name, breed: d.breed, dob: d.dob, spay_neuter: d.spay_neuter,
+        aggression_history: d.aggression_history, aggression_detail: d.aggression_detail,
+        health_concerns: d.health_concerns, health_detail: d.health_detail,
+        photo_paths: Array.isArray(d.photo_paths) ? d.photo_paths : [],
+      })));
+      if (linkErr) throw linkErr;
+
+      await syncStayCalendarEvent(newStayId, { createIfMissing: true });
+      return newStayId;
+    }
+
+    const cleanNotes = (notes: unknown) => (typeof notes === "string" && notes.trim() ? notes.trim() : null);
+    const pickDogIds = (dogIds: unknown) =>
+      Array.isArray(dogIds) ? [...new Set(dogIds.filter((v): v is string => typeof v === "string" && !!v))] : [];
+
     // Books a daycare day for an owner (Dec 9, 2026) - admin only, and
     // only for an owner whose Daycare enabled switch is on. Saved as an
     // approved stay right away (an admin booked it, there's nothing to
     // approve), with no texts at all. The rate (the owner's own, else the
     // default from Pricing) is saved on the stay as day_rate, and the
-    // cost is that rate x the dogs with the usual multi-dog discount. A
-    // daycare stay has no signature of its own: it's signed "Booked by
-    // admin" and points (waiver_stay_id) at the owner's most recent stay
-    // with a signed waiver. Returns an error Response, or null on success.
+    // cost is that rate x the dogs with the usual multi-dog discount.
+    // Returns an error Response, or null on success.
     async function bookDaycare(b: Record<string, unknown>): Promise<Response | null> {
       const { ownerId, dogIds, date, dropTime: start, pickupTime: end, notes } = b;
-      const isTime = (v: unknown) => typeof v === "string" && /^\d{2}:\d{2}(:\d{2})?$/.test(v);
       if (typeof ownerId !== "string" || !ownerId) return json({ error: "ownerId is required" }, 400);
-      const ids = Array.isArray(dogIds) ? [...new Set(dogIds.filter((v): v is string => typeof v === "string" && !!v))] : [];
+      const ids = pickDogIds(dogIds);
       if (ids.length === 0) return json({ error: "Pick at least one dog." }, 400);
-      if (typeof date !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(date)) return json({ error: "Pick a date." }, 400);
+      if (!isDate(date)) return json({ error: "Pick a date." }, 400);
       if (!isTime(start) || !isTime(end)) return json({ error: "Enter a start and end time." }, 400);
       if (String(end).slice(0, 5) <= String(start).slice(0, 5)) return json({ error: "The end time must be after the start time." }, 400);
 
@@ -487,12 +541,8 @@ export async function handleRequest(req: Request): Promise<Response> {
       if (!owner) return json({ error: "Owner not found." }, 404);
       if (!owner.daycare_enabled) return json({ error: "Daycare is off for this owner. Turn it on from their page first." }, 403);
 
-      const { data: dogRows, error: dogsErr } = await supabase.from("dogs")
-        .select("id, name, breed, dob, spay_neuter, aggression_history, aggression_detail, health_concerns, health_detail, photo_paths")
-        .eq("owner_id", ownerId).in("id", ids);
-      if (dogsErr) throw dogsErr;
-      const dogsForStay = (dogRows ?? []) as Array<Record<string, unknown>>;
-      if (dogsForStay.length !== ids.length) return json({ error: "Those dogs don't all belong to this owner." }, 400);
+      const loaded = await loadAdminBooking(ownerId, ids);
+      if ("error" in loaded) return loaded.error;
 
       const { data: settingsRow, error: settingsErr } = await supabase.from("settings")
         .select("daycare_rate, multi_dog_discount").limit(1).single();
@@ -502,43 +552,61 @@ export async function handleRequest(req: Request): Promise<Response> {
       const multiplier = 1 + (ids.length - 1) * (1 - Number(discount));
       const cost = Math.round(rate * multiplier * 100) / 100;
 
-      const { data: waiverRows, error: waiverErr } = await supabase.from("stays")
-        .select("id").eq("owner_id", ownerId).eq("stay_type", "boarding").not("waiver_snapshot", "is", null)
-        .order("submitted_at", { ascending: false }).limit(1);
-      if (waiverErr) throw waiverErr;
-      const waiverStayId = (waiverRows ?? [])[0]?.id as string | undefined;
-      if (!waiverStayId) return json({ error: "This owner has no signed waiver on file yet - they need to book a stay first." }, 409);
-
-      const { data: inserted, error: insertErr } = await supabase.from("stays").insert({
+      await insertAdminStay({
         owner_id: ownerId,
         check_in: date,
         check_out: date,
         drop_time: start,
         pickup_time: end,
-        notes: typeof notes === "string" && notes.trim() ? notes.trim() : null,
+        notes: cleanNotes(notes),
         estimated_cost: cost,
-        number_of_dogs: ids.length,
-        signature: "Booked by admin",
-        approval_status: "approved",
-        approved_at: new Date().toISOString(),
         stay_type: "daycare",
         day_rate: rate,
-        waiver_stay_id: waiverStayId,
-      }).select("id");
-      if (insertErr) throw insertErr;
-      const newStayId = (inserted as { id: string }[])[0].id;
-
-      // Each dog's current profile, frozen onto this stay like a booking.
-      const { error: linkErr } = await supabase.from("stay_dogs").insert(dogsForStay.map((d) => ({
-        stay_id: newStayId, dog_id: d.id, name: d.name, breed: d.breed, dob: d.dob, spay_neuter: d.spay_neuter,
-        aggression_history: d.aggression_history, aggression_detail: d.aggression_detail,
-        health_concerns: d.health_concerns, health_detail: d.health_detail,
-        photo_paths: Array.isArray(d.photo_paths) ? d.photo_paths : [],
-      })));
-      if (linkErr) throw linkErr;
-
-      await syncStayCalendarEvent(newStayId, { createIfMissing: true });
+      }, loaded.dogs, loaded.waiverStayId);
       return null;
+    }
+
+    // Books an overnight (boarding) stay for an owner (Dec 14, 2026 -
+    // Suggested by Estee). Any owner with a signed waiver on file. Saved
+    // approved right away with its 3 calendar events, priced like any
+    // boarding stay: the cost comes from the admin's own form (the same
+    // calcCostBreakdown math as everywhere else), not recomputed here,
+    // same as editStay/billStay. The confirmation text is sent by the
+    // panel AFTER this succeeds (the stay has to exist first); the 24-hour
+    // and 2-hour reminders then come from the cron like any approved stay.
+    // Returns { error } or { stayId }.
+    async function bookStay(b: Record<string, unknown>): Promise<{ error: Response } | { stayId: string }> {
+      const { ownerId, dogIds, checkIn, checkOut, dropTime, pickupTime, estimatedCost, notes } = b;
+      if (typeof ownerId !== "string" || !ownerId) return { error: json({ error: "ownerId is required" }, 400) };
+      const ids = pickDogIds(dogIds);
+      if (ids.length === 0) return { error: json({ error: "Pick at least one dog." }, 400) };
+      if (!isDate(checkIn) || !isDate(checkOut)) return { error: json({ error: "Pick a drop-off and pickup date." }, 400) };
+      if (!isTime(dropTime) || !isTime(pickupTime)) return { error: json({ error: "Enter a drop-off and pickup time." }, 400) };
+      const dropAt = `${checkIn}T${String(dropTime).slice(0, 5)}`;
+      const pickAt = `${checkOut}T${String(pickupTime).slice(0, 5)}`;
+      if (pickAt <= dropAt) return { error: json({ error: "Pickup must be after drop-off." }, 400) };
+      if (typeof estimatedCost !== "number" || !Number.isFinite(estimatedCost) || estimatedCost < 0) {
+        return { error: json({ error: "The cost must be a number." }, 400) };
+      }
+
+      const { data: ownerRows, error: ownerErr } = await supabase.from("owners").select("id").eq("id", ownerId).limit(1);
+      if (ownerErr) throw ownerErr;
+      if (!(ownerRows ?? [])[0]) return { error: json({ error: "Owner not found." }, 404) };
+
+      const loaded = await loadAdminBooking(ownerId, ids);
+      if ("error" in loaded) return loaded;
+
+      const stayId = await insertAdminStay({
+        owner_id: ownerId,
+        check_in: checkIn,
+        check_out: checkOut,
+        drop_time: dropTime,
+        pickup_time: pickupTime,
+        notes: cleanNotes(notes),
+        estimated_cost: Math.round(estimatedCost * 100) / 100,
+        stay_type: "boarding",
+      }, loaded.dogs, loaded.waiverStayId);
+      return { stayId };
     }
 
     // A cancelled stay's dates/cost are a closed record now, and its
@@ -754,6 +822,9 @@ export async function handleRequest(req: Request): Promise<Response> {
     } else if (action === "bookDaycare") {
       const result = await bookDaycare(body as Record<string, unknown>);
       if (result) return result;
+    } else if (action === "bookStay") {
+      const result = await bookStay(body as Record<string, unknown>);
+      if ("error" in result) return result.error;
     } else if (action === "markPaid") {
       // Just a status flip (Sept 21, 2026; a thank-you/review-request text
       // was added Sept 30, 2026, but it's sent client-side FIRST, same

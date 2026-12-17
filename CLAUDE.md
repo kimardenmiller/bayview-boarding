@@ -151,6 +151,17 @@ Kim Miller and Estee Fletter at 210 Bayview Drive, San Rafael, CA.
   reminder SQL functions exclude daycare. Billed with the normal Send
   Billing Text using settings.sms_daycare_billing (admin-only, like
   daycare_rate).
+- Admin-booked overnight stays (Dec 14, 2026 - Suggested by Estee):
+  the owner page's "Book a stay (admin)" (every owner, no switch) picks
+  dogs, drop-off and pickup date/time; priced with calcCostBreakdown at
+  the current Pricing settings (the panel sends the total; admin-data
+  bookStay saves it as estimated_cost, no day_rate). Saved approved at
+  once with its 3 calendar events, signed "Booked by admin" with
+  waiver_stay_id like daycare (refused if the owner has no signed
+  waiver). THEN the normal booking confirmation text is sent (save
+  first here, since there's no stay to text about until it exists - a
+  failed text just shows "didn't send"); the 24-hour/2-hour reminders
+  come from the cron like any approved stay, and it shows in My Stays.
 - Admin panel, top to bottom (reordered Sept 17 (2)(4), math/grouping
   Sept 18; "Requests" added above everything else Sept 21, 2026): a
   "Requests" section — every pending stay (a submission admin hasn't
@@ -999,7 +1010,7 @@ visitor never reads.
 - src/aboutPhotoSrc.js — shared helper resolving an about_photos entry to a real URL, used by App.js's AboutContent and AdminPanel.js's About Photos editor
 - src/settings.js — all configurable values (rates, vets, messages, packing list)
 - src/waiver.js — full waiver text
-- src/App.test.js — 297 passing tests (TDD), Supabase mocked via src/__mocks__/supabase.js
+- src/App.test.js — 323 passing tests (TDD), Supabase mocked via src/__mocks__/supabase.js
 - src/supabase.js — creates the Supabase client from REACT_APP_SUPABASE_URL/_KEY (falling back to production's own public values) - see Staging environment above for how the staging build overrides these
 - src/index.js — app entry point; also where Google Analytics loads (production only) and staging's noindex meta tag gets injected - see SEO & Analytics above
 - supabase/functions/send-contact/index.ts — public Contact Us form handler: relays name/email-or-phone/message to Kim & Estee by SMS (reuses KIM_PHONE/ESTEE_PHONE). Deployed normally (no --no-verify-jwt) since it's called via the Supabase JS client like settings/lookup-client/submit-booking

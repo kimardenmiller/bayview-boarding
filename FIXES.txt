@@ -92,6 +92,17 @@ DEFERRED (revisit only if it actually blocks something)
 
 COMPLETED
 ---------
+- Dec 14, 2026 (v1.56.0): Admin-booked overnight stays (Suggested by
+  Estee Fletter via Submit Idea: "Add a feature so admin can book a
+  dog's overnight stay. Ex Loochu overnights"). Clients > owner page >
+  "Book a stay (admin)", every owner: dogs, drop-off/pickup date+time,
+  price from calcCostBreakdown at current settings. admin-data bookStay
+  (shares loadAdminBooking/insertAdminStay with bookDaycare) saves it
+  approved, signed "Booked by admin" + waiver_stay_id (409 with no
+  signed waiver), 3 calendar events; then the panel sends the normal
+  confirmation text; reminders come from the cron. Kim's answers:
+  approved at once, text the owner, point at the latest waiver, every
+  owner. Tests: 323 Jest (+3), admin-data Deno 61 (+2).
 - Dec 9, 2026 (v1.52.0-v1.54.0): Admin panel redesign, on request
   (spec from Kim). v1.52.0 shared data provider + API helper
   (src/admin/AdminData.js, api.js, stayLists.js). v1.52.1 six tabs

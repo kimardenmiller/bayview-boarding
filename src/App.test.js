@@ -4704,6 +4704,63 @@ describe('Admin — daycare', () => {
     expect(supabase.functions.invoke).not.toHaveBeenCalledWith('send-confirmation', expect.anything());
   });
 
+  // Admin-booked overnight stays (Dec 14, 2026 - Suggested by Estee).
+  function openBookStay() {
+    openClientPage();
+    const box = within(document.querySelector('.client-book-stay'));
+    fireEvent.click(box.getByText('Book a stay (admin)'));
+    fireEvent.change(box.getByLabelText('Stay drop-off date'), { target: { value: '2027-03-10' } });
+    fireEvent.change(box.getByLabelText('Stay pickup date'), { target: { value: '2027-03-12' } });
+    return box;
+  }
+
+  test('Book a stay is on every owner page (daycare off too): it books an approved stay at the booking-form price, then texts the confirmation', async () => {
+    const adminCalls = await login([dog(owner(), [signedStay])]);
+    const box = openBookStay();
+    expect(box.getByText(/= \$245/)).toBeInTheDocument(); // 2 days 8 hrs x $105
+    fireEvent.click(box.getByText('Book Stay'));
+    await waitFor(() => expect(adminCalls.find(c => c.action === 'bookStay')).toMatchObject({
+      ownerId: 'owner-kim', dogIds: ['dog-rex'], checkIn: '2027-03-10', checkOut: '2027-03-12',
+      dropTime: '09:00', pickupTime: '17:00', estimatedCost: 245,
+    }));
+    await waitFor(() => expect(supabase.functions.invoke).toHaveBeenCalledWith('send-confirmation', {
+      body: expect.objectContaining({
+        type: 'confirmation', owner_phone: '6505551111', dog_name: 'Rex',
+        check_in: '2027-03-10', check_out: '2027-03-12', estimated_cost: 245,
+        message_template: DEFAULT_SETTINGS.smsConfirmation,
+      }),
+    }));
+    expect(await box.findByText(/Booked 03\/10\/2027 – 03\/12\/2027\. Confirmation text sent\./)).toBeInTheDocument();
+  });
+
+  test('Book a stay sends no text when the booking fails, and refuses pickup before drop-off', async () => {
+    mockInvokeDefaults({
+      'admin-data': async (opts) => (opts.body.action === 'bookStay'
+        ? { data: { error: 'This owner has no signed waiver on file yet - they need to book a stay first.' }, error: null }
+        : { data: { dogs: [dog(owner(), [signedStay])], totalStays: 1 }, error: null }),
+    });
+    goToAdminUrl();
+    render(<App />);
+    await userEvent.type(await screen.findByPlaceholderText('Password'), 'correct-password');
+    fireEvent.click(screen.getByText('Sign In'));
+    await screen.findByText('Bayview Boarding — Admin');
+    const box = openBookStay();
+    fireEvent.click(box.getByText('Book Stay'));
+    expect(await box.findByText(/no signed waiver on file yet/)).toBeInTheDocument();
+    expect(supabase.functions.invoke).not.toHaveBeenCalledWith('send-confirmation', expect.anything());
+    fireEvent.change(box.getByLabelText('Stay pickup date'), { target: { value: '2027-03-09' } });
+    expect(box.getByText('Pickup must be after drop-off.')).toBeInTheDocument();
+    expect(box.getByText('Book Stay').closest('button')).toBeDisabled();
+  });
+
+  test('an admin-booked overnight stay shows the waiver it points to', async () => {
+    const booked = { ...daycareStay({ id: 'stay-booked', stay_type: 'boarding', day_rate: null, check_out: daysFromToday(-1) }) };
+    await login([dog(owner(), [booked, signedStay])]);
+    const card = document.querySelector('.unbilled-section .stay-card');
+    fireEvent.click(within(card).getByText('View'));
+    expect(within(card).getByText(/Booked by admin · Waiver: signed with their 06\/01\/2026 – 06\/03\/2026 stay/)).toBeInTheDocument();
+  });
+
   test('the Daycare Billing template is on the Messages tab', async () => {
     await login([]);
     openAdminTab('Messages');
