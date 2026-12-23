@@ -88,9 +88,12 @@ function ClientPage({ client: c, onBack }) {
             {d.aggression_history === 'yes' && <div className="stay-flag">⚠ Aggression noted: {yesDetailText(d.aggression_detail)}</div>}
             {d.health_concerns === 'yes' && <div className="stay-flag">⚕ Health note: {yesDetailText(d.health_detail)}</div>}
             <DogAnswers dog={d} />
+            <DogNotes key={d.id} dog={d} />
           </div>
         ))}
       </div>
+
+      <OwnerNotes key={c.key} client={c} />
 
       <BookStayBox client={c} />
 
@@ -312,6 +315,74 @@ function BookStayForm({ client: c, onDone }) {
 // Admin-only daycare (Dec 9, 2026). Off for every owner until turned on
 // here; only then can an admin book a daycare day for them. Owners never
 // see daycare anywhere (not My Stays, not the booking form).
+// Private notes (Dec 23, 2026): admin only, never in My Stays, the
+// booking form or a text. They belong to the owner or the dog, so they
+// carry across every stay.
+function useNotesSaver() {
+  const { api, applyDogs } = useAdminData();
+  const [saving, setSaving] = useState(false);
+  const [status, setStatus] = useState('');
+  async function save(action, fields, doneMsg) {
+    setSaving(true);
+    setStatus('');
+    const { data, error } = await api.admin(action, fields);
+    setSaving(false);
+    if (error) {
+      setStatus('Failed to save. Please try again.');
+      return;
+    }
+    applyDogs(data);
+    setStatus(doneMsg);
+  }
+  return { saving, status, save };
+}
+
+const notesBox = { width: '100%', padding: '8px 10px', border: '1.5px solid #3D3F42', borderRadius: 6, fontSize: '0.85rem', fontFamily: 'inherit', background: '#1C1E1F', color: '#C3BFBB' };
+
+function OwnerNotes({ client: c }) {
+  const [draft, setDraft] = useState(c.adminNotes);
+  const { saving, status, save } = useNotesSaver();
+  return (
+    <div className="rate-setting client-notes">
+      <label className="field-label">Private notes (admin only)</label>
+      <textarea aria-label={`Private notes about ${c.name}`} rows={3} style={notesBox} value={draft} onChange={e => setDraft(e.target.value)} />
+      <div style={{ display: 'flex', gap: 8, alignItems: 'center', marginTop: 4 }}>
+        <button className="btn-secondary" style={{ padding: '4px 10px', fontSize: '0.78rem' }} disabled={saving || !c.id || draft === c.adminNotes}
+          onClick={() => save('setOwnerNotes', { ownerId: c.id, notes: draft }, 'Notes saved.')}>
+          {saving ? 'Saving...' : 'Save Notes'}
+        </button>
+        {status && <span className="stay-meta">{status}</span>}
+      </div>
+    </div>
+  );
+}
+
+function DogNotes({ dog: d }) {
+  const [draft, setDraft] = useState(d.admin_notes);
+  const { saving, status, save } = useNotesSaver();
+  return (
+    <div className="dog-notes">
+      <label style={{ display: 'flex', gap: 8, alignItems: 'center', fontSize: '0.85rem', marginTop: 6 }}>
+        <input
+          type="checkbox"
+          checked={d.do_not_rebook}
+          disabled={saving}
+          onChange={e => save('setDogNotes', { dogId: d.id, doNotRebook: e.target.checked }, e.target.checked ? `${d.name} flagged Do not rebook.` : 'Flag removed.')}
+        />
+        Do not rebook
+      </label>
+      <textarea aria-label={`Private notes about ${d.name}`} rows={2} placeholder={`Private notes about ${d.name}`} style={{ ...notesBox, marginTop: 4 }} value={draft} onChange={e => setDraft(e.target.value)} />
+      <div style={{ display: 'flex', gap: 8, alignItems: 'center', marginTop: 4 }}>
+        <button className="btn-secondary" style={{ padding: '4px 10px', fontSize: '0.78rem' }} disabled={saving || draft === d.admin_notes}
+          onClick={() => save('setDogNotes', { dogId: d.id, notes: draft }, 'Notes saved.')}>
+          {saving ? 'Saving...' : `Save ${d.name}'s Notes`}
+        </button>
+        {status && <span className="stay-meta">{status}</span>}
+      </div>
+    </div>
+  );
+}
+
 function DaycareBox({ client: c }) {
   const { api, applyDogs, adminSettings, settings } = useAdminData();
   const defaultRate = adminSettings?.daycareRate ?? DEFAULT_DAYCARE_RATE;

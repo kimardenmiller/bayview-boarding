@@ -56,7 +56,8 @@ interface RawDog {
   id: string; name: string; breed: string; dob: string | null;
   spay_neuter: string | null; aggression_history: string | null; aggression_detail: string | null;
   health_concerns: string | null; health_detail: string | null;
-  owner: { id: string; name: string; phone: string; email: string; vet_name: string | null; daycare_enabled: boolean; daycare_rate: number | null } | null;
+  admin_notes?: string | null; do_not_rebook?: boolean;
+  owner: { id: string; name: string; phone: string; email: string; vet_name: string | null; daycare_enabled: boolean; daycare_rate: number | null; admin_notes?: string | null } | null;
   stay_dogs: RawStayLink[];
 }
 
@@ -78,7 +79,7 @@ function shapeDog(d: RawDog) {
 }
 
 const DOGS_SELECT =
-  "id, name, breed, dob, spay_neuter, aggression_history, aggression_detail, health_concerns, health_detail, behaviors, recall, recall_detail, eats_extras, feeding_detail, owner:owners(id, name, phone, email, vet_name, daycare_enabled, daycare_rate), stay_dogs(name, breed, dob, spay_neuter, aggression_history, aggression_detail, health_concerns, health_detail, behaviors, recall, recall_detail, eats_extras, feeding_detail, photo_paths, stay:stays(id, check_in, check_out, drop_time, pickup_time, notes, estimated_cost, number_of_dogs, submitted_at, waiver_snapshot, billed_at, paid_at, approval_status, approved_at, denied_at, denial_reason, replaces_stay_id, cancelled_at, cancelled_by, cancellation_fee, cancellation_fee_waived_at, statement_id, stay_type, day_rate, waiver_stay_id, meet_greet_options, extra_charges))";
+  "id, name, breed, dob, spay_neuter, aggression_history, aggression_detail, health_concerns, health_detail, behaviors, recall, recall_detail, eats_extras, feeding_detail, admin_notes, do_not_rebook, owner:owners(id, name, phone, email, vet_name, daycare_enabled, daycare_rate, admin_notes), stay_dogs(name, breed, dob, spay_neuter, aggression_history, aggression_detail, health_concerns, health_detail, behaviors, recall, recall_detail, eats_extras, feeding_detail, photo_paths, stay:stays(id, check_in, check_out, drop_time, pickup_time, notes, estimated_cost, number_of_dogs, submitted_at, waiver_snapshot, billed_at, paid_at, approval_status, approved_at, denied_at, denial_reason, replaces_stay_id, cancelled_at, cancelled_by, cancellation_fee, cancellation_fee_waived_at, statement_id, stay_type, day_rate, waiver_stay_id, meet_greet_options, extra_charges))";
 
 // A request's extra charge lines (Dec 23, 2026), checked and tidied: at
 // most 10, each a description, an amount per day (cents kept) and a whole
@@ -849,6 +850,31 @@ export async function handleRequest(req: Request): Promise<Response> {
       }
       if (Object.keys(patch).length === 0) return json({ error: "Nothing to update" }, 400);
       const { error: updateErr } = await supabase.from("owners").update(patch).eq("id", ownerId);
+      if (updateErr) throw updateErr;
+    } else if (action === "setOwnerNotes") {
+      // Private notes on an owner (Dec 23, 2026) - admin only, carried
+      // across every stay. Blank clears them.
+      const { ownerId, notes } = body as { ownerId?: unknown; notes?: unknown };
+      if (typeof ownerId !== "string" || !ownerId) return json({ error: "ownerId is required" }, 400);
+      if (notes != null && typeof notes !== "string") return json({ error: "notes must be text" }, 400);
+      const { error: updateErr } = await supabase.from("owners")
+        .update({ admin_notes: String(notes ?? "").trim() || null }).eq("id", ownerId);
+      if (updateErr) throw updateErr;
+    } else if (action === "setDogNotes") {
+      // A dog's private notes and Do not rebook flag (Dec 23, 2026).
+      const { dogId, notes, doNotRebook } = body as { dogId?: unknown; notes?: unknown; doNotRebook?: unknown };
+      if (typeof dogId !== "string" || !dogId) return json({ error: "dogId is required" }, 400);
+      const patch: Record<string, unknown> = {};
+      if (notes !== undefined) {
+        if (notes !== null && typeof notes !== "string") return json({ error: "notes must be text" }, 400);
+        patch.admin_notes = String(notes ?? "").trim() || null;
+      }
+      if (doNotRebook !== undefined) {
+        if (typeof doNotRebook !== "boolean") return json({ error: "doNotRebook must be true or false" }, 400);
+        patch.do_not_rebook = doNotRebook;
+      }
+      if (Object.keys(patch).length === 0) return json({ error: "Nothing to update" }, 400);
+      const { error: updateErr } = await supabase.from("dogs").update(patch).eq("id", dogId);
       if (updateErr) throw updateErr;
     } else if (action === "setExtraCharges") {
       // A booking request's extra charge lines (Dec 23, 2026), typed in by

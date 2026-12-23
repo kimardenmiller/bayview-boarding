@@ -2529,6 +2529,15 @@ describe('Admin — logged in — Requests', () => {
     expect(confirmation.extra_charges).toEqual(saved.extra_charges);
   });
 
+  test('a request for a dog flagged Do not rebook shows a warning with its notes, and can still be approved (Dec 23, 2026)', async () => {
+    const flagged = [{ ...REQUESTS_DOGS[0], do_not_rebook: true, admin_notes: 'Bit a walker in May' }];
+    await loginAsAdminWithRequests(flagged);
+    const card = within(document.querySelector('.requests-section')).getByText('Bud — Kim').closest('.stay-card');
+    expect(within(card).getByText('⚠ Do not rebook: Bud — Bit a walker in May')).toHaveClass('stay-flag');
+    fireEvent.click(within(card).getByText('View'));
+    expect(within(card).getByText('Approve')).not.toBeDisabled();
+  });
+
   test('a friendly empty state shows when there are no pending requests', async () => {
     await loginAsAdminWithRequests([]);
     expect(screen.getByText('No pending requests right now.')).toBeInTheDocument();
@@ -4630,6 +4639,24 @@ describe('Admin — Clients and statements', () => {
     openAdminTab('Clients');
     fireEvent.click(within(document.querySelector('.clients-section')).getByText(name));
   }
+
+  test('private owner and dog notes and the Do not rebook flag save from the owner page (Dec 23, 2026)', async () => {
+    const calls = await login(KIM_DOGS, opts => ({ data: { dogs: KIM_DOGS, totalStays: 4 }, error: null }));
+    openClientPage('Kim Miller');
+    const page = document.querySelector('.client-page');
+    expect(within(page).getByText('Private notes (admin only)')).toBeInTheDocument();
+    fireEvent.change(within(page).getByLabelText('Private notes about Kim Miller'), { target: { value: 'Prefers texts' } });
+    fireEvent.click(within(page).getByText('Save Notes'));
+    await waitFor(() => expect(calls.some(c => c.action === 'setOwnerNotes')).toBe(true));
+    expect(calls.find(c => c.action === 'setOwnerNotes')).toEqual(expect.objectContaining({ ownerId: 'owner-kim', notes: 'Prefers texts' }));
+
+    fireEvent.change(within(page).getByLabelText('Private notes about Rex'), { target: { value: 'Nipped a walker' } });
+    fireEvent.click(within(page).getByText("Save Rex's Notes"));
+    await waitFor(() => expect(calls.some(c => c.action === 'setDogNotes' && c.notes === 'Nipped a walker')).toBe(true));
+    const rexBox = within(page).getByLabelText('Private notes about Rex').closest('.dog-notes');
+    fireEvent.click(within(rexBox).getByLabelText('Do not rebook'));
+    await waitFor(() => expect(calls.some(c => c.action === 'setDogNotes' && c.doNotRebook === true && c.dogId === 'dog-rex')).toBe(true));
+  });
 
   test('Current lists dogs here now with their pickup time; Upcoming lists approved stays not started; neither is Unbilled', async () => {
     await login(KIM_DOGS);

@@ -27,6 +27,9 @@ export function perDogEntryFor(d, s) {
     behaviors: s.behaviors, recall: s.recall, recall_detail: s.recall_detail,
     eats_extras: s.eats_extras, feeding_detail: s.feeding_detail,
     photoUrls: s.photoUrls || [],
+    // The dog's own CURRENT flag and private notes (Dec 23, 2026), not a
+    // per-stay snapshot - a request card warns for a dog flagged today.
+    doNotRebook: !!d.do_not_rebook, adminNotes: d.admin_notes || '',
   };
 }
 
@@ -144,6 +147,7 @@ export function buildStayLists(dogs, today = todayISO()) {
         key, id: d.owner.id || null, name: d.owner.name, phone: d.owner.phone,
         email: d.owner.email, vetName: d.owner.vet_name,
         daycareEnabled: !!d.owner.daycare_enabled, daycareRate: d.owner.daycare_rate ?? null,
+        adminNotes: d.owner.admin_notes || '',
         dogs: [], dogRecords: [],
       });
     }
@@ -154,6 +158,7 @@ export function buildStayLists(dogs, today = todayISO()) {
       health_concerns: d.health_concerns, health_detail: d.health_detail,
       behaviors: d.behaviors, recall: d.recall, recall_detail: d.recall_detail,
       eats_extras: d.eats_extras, feeding_detail: d.feeding_detail,
+      admin_notes: d.admin_notes || '', do_not_rebook: !!d.do_not_rebook,
     });
     c.dogRecords.push(d);
   });

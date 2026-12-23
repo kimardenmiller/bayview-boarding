@@ -234,6 +234,11 @@ export function RequestCard({ stay: s }) {
         </button>
       </div>
       <div className="stay-meta">{formatDate(s.check_in)} – {formatDate(s.check_out)}</div>
+      {s.perDog.filter(pd => pd.doNotRebook).map((pd, i) => (
+        <div key={i} className="stay-flag stay-flag--do-not-rebook">
+          ⚠ Do not rebook: {pd.name}{pd.adminNotes ? ` — ${pd.adminNotes}` : ''}
+        </div>
+      ))}
       <MeetGreetTimes options={s.meet_greet_options} />
       {s.replaces_stay_id && (
         <div className="stay-meta" style={{ color: '#B7791F' }}>

@@ -1352,3 +1352,34 @@ Deno.test('setExtraCharges refuses bad lines and a request that is no longer pen
     assertEquals(cleanExtraCharges(bad), null, JSON.stringify(bad));
   }
 });
+
+Deno.test('setOwnerNotes and setDogNotes save private notes and the Do not rebook flag (Dec 23, 2026)', async () => {
+  const patches: { table: string; body: unknown; search: string }[] = [];
+  const stub = stubSupabase({
+    handle: (method, table, url, body) => {
+      if (method === 'PATCH' && (table === 'owners' || table === 'dogs')) {
+        patches.push({ table, body, search: url.search });
+        return new Response(JSON.stringify([]), { status: 200 });
+      }
+      return undefined;
+    },
+  });
+  try {
+    assertEquals((await handleRequest(postRequest({ password: ADMIN_PASSWORD, action: 'setOwnerNotes', ownerId: 'owner-1', notes: '  Pays late  ' }))).status, 200);
+    assertEquals((await handleRequest(postRequest({ password: ADMIN_PASSWORD, action: 'setDogNotes', dogId: 'dog-1', notes: 'Bit a walker', doNotRebook: true }))).status, 200);
+    assertEquals((await handleRequest(postRequest({ password: ADMIN_PASSWORD, action: 'setOwnerNotes', ownerId: 'owner-1', notes: '   ' }))).status, 200);
+    assertEquals(patches.map((p) => p.body), [
+      { admin_notes: 'Pays late' },
+      { admin_notes: 'Bit a walker', do_not_rebook: true },
+      { admin_notes: null },
+    ]);
+    assertEquals(patches[1].search.includes('id=eq.dog-1'), true);
+    // Bad input changes nothing.
+    assertEquals((await handleRequest(postRequest({ password: ADMIN_PASSWORD, action: 'setDogNotes', dogId: 'dog-1', doNotRebook: 'yes' }))).status, 400);
+    assertEquals((await handleRequest(postRequest({ password: ADMIN_PASSWORD, action: 'setDogNotes', dogId: 'dog-1' }))).status, 400);
+    assertEquals((await handleRequest(postRequest({ password: ADMIN_PASSWORD, action: 'setOwnerNotes', notes: 'x' }))).status, 400);
+    assertEquals(patches.length, 3);
+  } finally {
+    stub.restore();
+  }
+});
