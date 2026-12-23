@@ -1,19 +1,19 @@
 {
   "files": {
-    "main.css": "https://bayviewboarding.com/static/css/main.df6bac1d.css",
-    "main.js": "https://bayviewboarding.com/static/js/main.e4bb15e5.js",
-    "static/js/755.cb6d0d0c.chunk.js": "https://bayviewboarding.com/static/js/755.cb6d0d0c.chunk.js",
-    "static/js/554.bb780271.chunk.js": "https://bayviewboarding.com/static/js/554.bb780271.chunk.js",
-    "static/js/191.5975a5d0.chunk.js": "https://bayviewboarding.com/static/js/191.5975a5d0.chunk.js",
+    "main.css": "https://bayviewboarding.com/static/css/main.383af05a.css",
+    "main.js": "https://bayviewboarding.com/static/js/main.49fbcbb6.js",
+    "static/js/755.9f2aa937.chunk.js": "https://bayviewboarding.com/static/js/755.9f2aa937.chunk.js",
+    "static/js/68.d0138bdb.chunk.js": "https://bayviewboarding.com/static/js/68.d0138bdb.chunk.js",
+    "static/js/191.d44d5d91.chunk.js": "https://bayviewboarding.com/static/js/191.d44d5d91.chunk.js",
     "index.html": "https://bayviewboarding.com/index.html",
-    "main.df6bac1d.css.map": "https://bayviewboarding.com/static/css/main.df6bac1d.css.map",
-    "main.e4bb15e5.js.map": "https://bayviewboarding.com/static/js/main.e4bb15e5.js.map",
-    "755.cb6d0d0c.chunk.js.map": "https://bayviewboarding.com/static/js/755.cb6d0d0c.chunk.js.map",
-    "554.bb780271.chunk.js.map": "https://bayviewboarding.com/static/js/554.bb780271.chunk.js.map",
-    "191.5975a5d0.chunk.js.map": "https://bayviewboarding.com/static/js/191.5975a5d0.chunk.js.map"
+    "main.383af05a.css.map": "https://bayviewboarding.com/static/css/main.383af05a.css.map",
+    "main.49fbcbb6.js.map": "https://bayviewboarding.com/static/js/main.49fbcbb6.js.map",
+    "755.9f2aa937.chunk.js.map": "https://bayviewboarding.com/static/js/755.9f2aa937.chunk.js.map",
+    "68.d0138bdb.chunk.js.map": "https://bayviewboarding.com/static/js/68.d0138bdb.chunk.js.map",
+    "191.d44d5d91.chunk.js.map": "https://bayviewboarding.com/static/js/191.d44d5d91.chunk.js.map"
   },
   "entrypoints": [
-    "static/css/main.df6bac1d.css",
-    "static/js/main.e4bb15e5.js"
+    "static/css/main.383af05a.css",
+    "static/js/main.49fbcbb6.js"
   ]
 }
