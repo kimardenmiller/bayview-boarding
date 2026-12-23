@@ -251,6 +251,8 @@ function DogCard({ dog, onSave }) {
       breed: draft.breed, dob: draft.dob, spayNeuter: draft.spayNeuter,
       aggressionHistory: draft.aggressionHistory, aggressionDetail: draft.aggressionDetail,
       healthConcerns: draft.healthConcerns, healthDetail: draft.healthDetail,
+      behaviors: draft.behaviors, recall: draft.recall, recallDetail: draft.recallDetail,
+      eatsExtras: draft.eatsExtras, feedingDetail: draft.feedingDetail,
       photoPaths: draft.photos.filter(p => p.path).map(p => p.path),
     });
     setSaving(false);

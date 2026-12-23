@@ -63,7 +63,7 @@ function stubSupabase() {
       if (method === 'GET') {
         const ownerId = eqValue(url.searchParams, 'owner_id');
         const rows = db.dogs.filter((d) => d.owner_id === ownerId);
-        return new Response(JSON.stringify(rows.map((d) => ({ id: d.id, name: d.name, photo_paths: d.photo_paths ?? [], aggression_detail: d.aggression_detail ?? null, health_detail: d.health_detail ?? null }))), { status: 200 });
+        return new Response(JSON.stringify(rows.map((d) => ({ id: d.id, name: d.name, photo_paths: d.photo_paths ?? [], aggression_detail: d.aggression_detail ?? null, health_detail: d.health_detail ?? null, behaviors: d.behaviors ?? null, recall_detail: d.recall_detail ?? null, feeding_detail: d.feeding_detail ?? null }))), { status: 200 });
       }
       if (method === 'POST') {
         const row = { id: `dog-${++dogSeq}`, ...body };
@@ -434,6 +434,69 @@ Deno.test('a Yes with an empty description keeps the note already on the profile
     assertEquals(stub.db.dogs[0].health_concerns, 'no');
     assertEquals(stub.db.dogs[0].health_detail, null); // a No clears it
     assertEquals(stub.db.stayDogs[1].aggression_detail, null); // the stay's own record is what was typed
+  } finally {
+    stub.restore();
+  }
+});
+
+Deno.test('behaviors, recall and feeding are saved on the profile and the stay snapshot (Dec 23, 2026)', async () => {
+  const stub = stubSupabase();
+  try {
+    const res = await handleRequest(postRequest(validBooking({
+      dogs: [{
+        name: 'Rex', breed: 'Labrador', behaviors: ' Pulls on leash ', recall: 'no', recallDetail: 'Sit, stay',
+        eatsExtras: 'yes', feedingDetail: 'Fresh chicken twice a day',
+      }],
+    })));
+    assertEquals(res.status, 200);
+    for (const row of [stub.db.dogs[0], stub.db.stayDogs[0]]) {
+      assertEquals(row.behaviors, 'Pulls on leash');
+      assertEquals(row.recall, 'no');
+      assertEquals(row.recall_detail, 'Sit, stay');
+      assertEquals(row.eats_extras, 'yes');
+      assertEquals(row.feeding_detail, 'Fresh chicken twice a day');
+    }
+    // A later booking that leaves the text blank keeps what's on the profile.
+    await handleRequest(postRequest(validBooking({
+      dogs: [{ name: 'Rex', breed: 'Labrador', behaviors: '', recall: 'yes', recallDetail: '', eatsExtras: 'yes', feedingDetail: '' }],
+    })));
+    assertEquals(stub.db.dogs[0].behaviors, 'Pulls on leash');
+    assertEquals(stub.db.dogs[0].recall, 'yes');
+    assertEquals(stub.db.dogs[0].recall_detail, 'Sit, stay');
+    assertEquals(stub.db.dogs[0].feeding_detail, 'Fresh chicken twice a day');
+    assertEquals(stub.db.stayDogs[1].behaviors, null);
+  } finally {
+    stub.restore();
+  }
+});
+
+Deno.test('a bad recall or feeding answer is refused, writing nothing', async () => {
+  const stub = stubSupabase();
+  try {
+    const res = await handleRequest(postRequest(validBooking({ dogs: [{ name: 'Rex', breed: 'Lab', recall: 'sometimes' }] })));
+    assertEquals(res.status, 400);
+    assertEquals(stub.calls.length, 0);
+  } finally {
+    stub.restore();
+  }
+});
+
+Deno.test('meet-and-greet choices are saved only for a new owner, and malformed ones are refused (Dec 23, 2026)', async () => {
+  const stub = stubSupabase();
+  try {
+    const options = [{ date: daysFromNowUTC(2), time: '10:00' }, { date: daysFromNowUTC(3), time: null }];
+    await handleRequest(postRequest(validBooking({ meetGreetOptions: options })));
+    assertEquals(stub.db.stays[0].meet_greet_options, options);
+    // Same phone again: a returning owner, so nothing is saved.
+    await handleRequest(postRequest(validBooking({ meetGreetOptions: options })));
+    assertEquals(stub.db.stays[1].meet_greet_options, null);
+    // None offered.
+    await handleRequest(postRequest(validBooking({ owner: { name: 'New', phone: '4155550111', email: 'n@test.com' }, meetGreetOptions: [] })));
+    assertEquals(stub.db.stays[2].meet_greet_options, null);
+    for (const bad of [[{ date: 'soon' }], [{ date: daysFromNowUTC(2), time: '10am' }], 'tuesday', [1, 2, 3]]) {
+      const res = await handleRequest(postRequest(validBooking({ meetGreetOptions: bad })));
+      assertEquals(res.status, 400, JSON.stringify(bad));
+    }
   } finally {
     stub.restore();
   }

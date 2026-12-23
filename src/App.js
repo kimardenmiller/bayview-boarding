@@ -641,6 +641,9 @@ export default function App() {
       dogs: [emptyDog()], // "Number of Dogs" defaults to 1, but is still freely editable (see setDogCountText)
       checkIn: '', checkOut: '', dropTime: '', pickupTime: '', notes: '',
       agreed: false, signature: '',
+      // Dec 23, 2026: set once the owner page knows whether this phone is
+      // on file; a new owner gets the meet-and-greet question.
+      newOwner: false, meetGreet: [{ date: '', time: '' }, { date: '', time: '' }],
     };
   }
 
@@ -672,6 +675,11 @@ export default function App() {
         aggressionDetail: d.aggressionDetail,
         healthConcerns: d.healthConcerns,
         healthDetail: d.healthDetail,
+        behaviors: d.behaviors,
+        recall: d.recall,
+        recallDetail: d.recallDetail,
+        eatsExtras: d.eatsExtras,
+        feedingDetail: d.feedingDetail,
         photoPaths: d.photos.filter(p => p.path).map(p => p.path),
       })),
       checkIn: form.checkIn,
@@ -687,6 +695,9 @@ export default function App() {
       // retroactively change what this client is on record as having
       // signed (Sept 16, 2026) - see the migration for the full rationale.
       waiverSnapshot: WAIVER_SECTIONS,
+      meetGreetOptions: form.newOwner && !dateChange
+        ? (form.meetGreet || []).filter(m => m.date).map(m => ({ date: m.date, time: m.time || null }))
+        : [],
       ...(dateChange && { replacesStayId: dateChange.stay.id, portalToken: dateChange.token }),
     };
     const { data: result, error } = await supabase.functions.invoke('submit-booking', { body: payload });

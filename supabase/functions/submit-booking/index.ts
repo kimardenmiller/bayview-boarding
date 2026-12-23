@@ -58,6 +58,12 @@ interface DogInput {
   aggressionDetail?: string | null;
   healthConcerns?: string | null;
   healthDetail?: string | null;
+  // Dec 23, 2026 - see migration 20261223000000.
+  behaviors?: string | null;
+  recall?: string | null;
+  recallDetail?: string | null;
+  eatsExtras?: string | null;
+  feedingDetail?: string | null;
   // Storage paths from the dog-photos Edge Function's own upload
   // responses (Sept 21, 2026; multiple allowed since Sept 22, 2026) -
   // optional, unlike every other field here, so a returning dog's
@@ -87,6 +93,27 @@ interface BookingInput {
   // proving it's theirs - see checkDateChange below.
   replacesStayId?: string | null;
   portalToken?: string | null;
+  // A new owner's meet-and-greet choices (Dec 23, 2026).
+  meetGreetOptions?: Array<{ date?: string; time?: string | null }> | null;
+}
+
+const YES_NO = ["yes", "no"];
+
+// A new owner's meet-and-greet choices: at most 2 of {date, time}. Returns
+// the cleaned list, [] for none, or null if malformed.
+export function cleanMeetGreet(options: unknown): Array<{ date: string; time: string | null }> | null {
+  if (options == null) return [];
+  if (!Array.isArray(options) || options.length > 2) return null;
+  const out: Array<{ date: string; time: string | null }> = [];
+  for (const o of options) {
+    // deno-lint-ignore no-explicit-any
+    const opt = (o ?? {}) as any;
+    if (typeof opt.date !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(opt.date)) return null;
+    const time = opt.time ? String(opt.time) : null;
+    if (time !== null && !/^\d{2}:\d{2}$/.test(time)) return null;
+    out.push({ date: opt.date, time });
+  }
+  return out;
 }
 
 function validate(body: BookingInput): string[] {
@@ -117,6 +144,13 @@ function validate(body: BookingInput): string[] {
   }
   if (!body.signature?.trim()) errors.push("signature");
   if (!Array.isArray(body.waiverSnapshot) || body.waiverSnapshot.length === 0) errors.push("waiverSnapshot");
+  if (body.dogs && Array.isArray(body.dogs)) {
+    body.dogs.forEach((d, i) => {
+      if (d?.recall && !YES_NO.includes(d.recall)) errors.push(`dogs[${i}].recall`);
+      if (d?.eatsExtras && !YES_NO.includes(d.eatsExtras)) errors.push(`dogs[${i}].eatsExtras`);
+    });
+  }
+  if (body.meetGreetOptions != null && cleanMeetGreet(body.meetGreetOptions) === null) errors.push("meetGreetOptions");
   return errors;
 }
 
@@ -148,6 +182,18 @@ async function checkDateChange(supabase: any, body: BookingInput, phone: string)
     return json({ error: "That stay can't be changed any more. Please submit a new request instead." }, 400);
   }
   return null;
+}
+
+// The Dec 23, 2026 questions, as columns (same on dogs and stay_dogs).
+function newAnswers(d: DogInput) {
+  const text = (v: string | null | undefined) => (v ?? "").trim() || null;
+  return {
+    behaviors: text(d.behaviors),
+    recall: d.recall || null,
+    recall_detail: text(d.recallDetail),
+    eats_extras: d.eatsExtras || null,
+    feeding_detail: d.eatsExtras === "yes" ? text(d.feedingDetail) : null,
+  };
 }
 
 // Drops a blank `detailKey` from the profile update when the answer is
@@ -197,7 +243,8 @@ export async function handleRequest(req: Request): Promise<Response> {
     if (ownerLookupErr) throw ownerLookupErr;
 
     let ownerId: string;
-    if (existingOwners && existingOwners.length > 0) {
+    const isNewOwner = !(existingOwners && existingOwners.length > 0);
+    if (!isNewOwner) {
       ownerId = existingOwners[0].id;
       const { error: updErr } = await supabase.from("owners").update(ownerFields).eq("id", ownerId);
       if (updErr) throw updErr;
@@ -210,7 +257,7 @@ export async function handleRequest(req: Request): Promise<Response> {
     // Find-or-create each dog by (owner, case-insensitive name) - a
     // returning dog updates its existing profile rather than duplicating.
     const { data: existingDogs, error: dogsLookupErr } = await supabase
-      .from("dogs").select("id, name, photo_paths, aggression_detail, health_detail").eq("owner_id", ownerId);
+      .from("dogs").select("id, name, photo_paths, aggression_detail, health_detail, behaviors, recall_detail, feeding_detail").eq("owner_id", ownerId);
     if (dogsLookupErr) throw dogsLookupErr;
 
     const dogIds: string[] = [];
@@ -225,7 +272,8 @@ export async function handleRequest(req: Request): Promise<Response> {
     for (const d of body.dogs!) {
       const name = d.name!.trim();
       dogNames.push(name);
-      const match = (existingDogs || []).find((ed: { id: string; name: string }) => ed.name.toLowerCase() === name.toLowerCase());
+      // deno-lint-ignore no-explicit-any
+      const match = (existingDogs || []).find((ed: any) => ed.name.toLowerCase() === name.toLowerCase());
       const dogFields: Record<string, unknown> = {
         owner_id: ownerId,
         name,
@@ -236,6 +284,7 @@ export async function handleRequest(req: Request): Promise<Response> {
         aggression_detail: d.aggressionDetail || null,
         health_concerns: d.healthConcerns || null,
         health_detail: d.healthDetail || null,
+        ...newAnswers(d),
       };
       if (d.photoPaths && d.photoPaths.length > 0) dogFields.photo_paths = d.photoPaths;
       if (match) {
@@ -245,6 +294,11 @@ export async function handleRequest(req: Request): Promise<Response> {
         // what was typed this time.
         keepProfileNote(dogFields, match, "aggression_history", "aggression_detail");
         keepProfileNote(dogFields, match, "health_concerns", "health_detail");
+        keepProfileNote(dogFields, match, "eats_extras", "feeding_detail");
+        // Text with no Yes/No in front of it - a blank never erases one on file.
+        for (const key of ["behaviors", "recall_detail"] as const) {
+          if (!dogFields[key] && match[key]) delete dogFields[key];
+        }
         const { error: updErr } = await supabase.from("dogs").update(dogFields).eq("id", match.id);
         if (updErr) throw updErr;
         dogIds.push(match.id);
@@ -274,6 +328,10 @@ export async function handleRequest(req: Request): Promise<Response> {
       waiver_snapshot: body.waiverSnapshot,
       approval_status: "pending",
       replaces_stay_id: body.replacesStayId || null,
+      // Only a phone that matched no owner gets its meet-and-greet saved.
+      meet_greet_options: isNewOwner && (cleanMeetGreet(body.meetGreetOptions) ?? []).length > 0
+        ? cleanMeetGreet(body.meetGreetOptions)
+        : null,
     }).select("id, check_in, check_out, drop_time, pickup_time, estimated_cost, submitted_at, approval_status");
     if (stayErr) throw stayErr;
     const stay = insertedStays[0];
@@ -294,6 +352,7 @@ export async function handleRequest(req: Request): Promise<Response> {
         aggression_detail: d.aggressionDetail || null,
         health_concerns: d.healthConcerns || null,
         health_detail: d.healthDetail || null,
+        ...newAnswers(d),
         photo_paths: photoPaths[i],
       }))
     );

@@ -1,4 +1,4 @@
-import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor, within, act } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import App from './App';
 import { formatDate, calcAge, calcCost, calcCostBreakdown, formatCostBreakdownText, isHolidayNight, getHolidayWindows, todayISO, formatMoney, isoFromLocalDate, formatTime12h, groupPortalStays, formatCancellationPolicy, policyCancellationFee, buildStatement, formatShortDate, calcDaycareCost, formatDaycareBreakdownText } from './calc';
@@ -224,12 +224,22 @@ async function fillDogPage({ name = 'Rex', breed = 'Labrador', dob = '2020-01-01
   await userEvent.type(screen.getByPlaceholderText('Buddy'), name);
   await userEvent.type(screen.getByPlaceholderText('Golden Retriever'), breed);
   fireEvent.change(document.querySelector('input[type="date"]'), { target: { value: dob } });
-  const selects = document.querySelectorAll('select');
-  fireEvent.change(selects[0], { target: { value: 'yes' } }); // spayNeuter
-  fireEvent.change(selects[1], { target: { value: 'no' } });  // aggression
-  fireEvent.change(selects[2], { target: { value: 'no' } });  // health
+  answerDogQuestions();
   fireEvent.click(screen.getByText('Done'));
   await screen.findByText('Owner Information');
+}
+
+// Answers every required question on the open dog page except name/breed/
+// DOB (Dec 23, 2026: picked by label now, since Behaviors/Recall/Feeding
+// moved the dropdowns around). `overrides` replaces any answer.
+function answerDogQuestions(overrides = {}) {
+  const a = { spayNeuter: 'yes', aggression: 'no', health: 'no', behaviors: 'None', recall: 'yes', eatsExtras: 'no', ...overrides };
+  if (a.spayNeuter != null) fireEvent.change(screen.getByLabelText('Spayed / Neutered?'), { target: { value: a.spayNeuter } });
+  if (a.aggression != null) fireEvent.change(screen.getByLabelText('Aggression history'), { target: { value: a.aggression } });
+  if (a.health != null) fireEvent.change(screen.getByLabelText('Health conditions'), { target: { value: a.health } });
+  if (a.behaviors != null) fireEvent.change(screen.getByLabelText('Other behaviors'), { target: { value: a.behaviors } });
+  if (a.recall != null) fireEvent.change(screen.getByLabelText('Recall'), { target: { value: a.recall } });
+  if (a.eatsExtras != null) fireEvent.change(screen.getByLabelText('Feeding extras'), { target: { value: a.eatsExtras } });
 }
 
 // fillStep1 now fills every dog itself and lands directly on Stay Dates
@@ -1514,18 +1524,14 @@ describe('Step 1 — Owner Info', () => {
     fireEvent.click(screen.getAllByText('Edit')[0]);
     await screen.findByText('Dog 1');
     expect(screen.getByPlaceholderText('Buddy')).toHaveValue('Rex');
-    let selects = document.querySelectorAll('select');
-    fireEvent.change(selects[1], { target: { value: 'no' } });
-    fireEvent.change(selects[2], { target: { value: 'no' } });
+    answerDogQuestions({ spayNeuter: null });
     fireEvent.click(screen.getByText('Done'));
     await screen.findByText('Owner Information');
 
     fireEvent.click(screen.getAllByText('Edit')[1]);
     await screen.findByText('Dog 2');
     expect(screen.getByPlaceholderText('Buddy')).toHaveValue('Fido');
-    selects = document.querySelectorAll('select');
-    fireEvent.change(selects[1], { target: { value: 'no' } });
-    fireEvent.change(selects[2], { target: { value: 'no' } });
+    answerDogQuestions({ spayNeuter: null });
     fireEvent.click(screen.getByText('Done'));
     await screen.findByText('Owner Information');
 
@@ -1588,12 +1594,11 @@ describe('Dog pages', () => {
     await userEvent.type(screen.getByPlaceholderText('Buddy'), 'Rex');
     await userEvent.type(screen.getByPlaceholderText('Golden Retriever'), 'Labrador');
     fireEvent.change(document.querySelector('input[type="date"]'), { target: { value: '2020-01-01' } });
-    const selects = document.querySelectorAll('select');
-    fireEvent.change(selects[0], { target: { value: 'yes' } }); // spayNeuter
+    answerDogQuestions({ aggression: null, health: null });
     expect(button).toBeDisabled();
-    fireEvent.change(selects[1], { target: { value: 'no' } }); // aggression
+    fireEvent.change(screen.getByLabelText('Aggression history'), { target: { value: 'no' } });
     expect(button).toBeDisabled(); // health still unanswered
-    fireEvent.change(selects[2], { target: { value: 'no' } }); // health
+    fireEvent.change(screen.getByLabelText('Health conditions'), { target: { value: 'no' } });
     expect(button).not.toBeDisabled();
   });
 
@@ -1603,10 +1608,7 @@ describe('Dog pages', () => {
     await userEvent.type(screen.getByPlaceholderText('Buddy'), 'Rex');
     await userEvent.type(screen.getByPlaceholderText('Golden Retriever'), 'Labrador');
     fireEvent.change(document.querySelector('input[type="date"]'), { target: { value: '2020-01-01' } });
-    const selects = document.querySelectorAll('select');
-    fireEvent.change(selects[0], { target: { value: 'yes' } });
-    fireEvent.change(selects[1], { target: { value: 'yes' } }); // aggression
-    fireEvent.change(selects[2], { target: { value: 'no' } });
+    answerDogQuestions({ aggression: 'yes' });
     const button = screen.getByText('Done');
     expect(button).toBeDisabled();
     await userEvent.type(screen.getByPlaceholderText(/known triggers/), 'Nips at bikes');
@@ -1624,8 +1626,7 @@ describe('Dog pages', () => {
   test('reveals the aggression detail field when "Yes" is selected, and accepts text', async () => {
     await goToOwnerStep();
     fireEvent.click(screen.getByText('Edit'));
-    const selects = document.querySelectorAll('select');
-    fireEvent.change(selects[1], { target: { value: 'yes' } }); // aggression
+    fireEvent.change(screen.getByLabelText('Aggression history'), { target: { value: 'yes' } });
     const detail = await screen.findByPlaceholderText(/known triggers/);
     await userEvent.type(detail, 'Growls at squirrels');
     expect(detail).toHaveValue('Growls at squirrels');
@@ -1634,8 +1635,7 @@ describe('Dog pages', () => {
   test('reveals the health detail field when "Yes" is selected, and accepts text', async () => {
     await goToOwnerStep();
     fireEvent.click(screen.getByText('Edit'));
-    const selects = document.querySelectorAll('select');
-    fireEvent.change(selects[2], { target: { value: 'yes' } }); // health
+    fireEvent.change(screen.getByLabelText('Health conditions'), { target: { value: 'yes' } });
     const detail = await screen.findByPlaceholderText(/conditions, limitations/);
     await userEvent.type(detail, 'Mild arthritis');
     expect(detail).toHaveValue('Mild arthritis');
@@ -2136,6 +2136,90 @@ describe('Step 5 — Signature', () => {
       expect.objectContaining({ name: 'Fido', breed: 'Poodle', dob: '2021-06-01' }),
     ]);
     expect(call[1].body.owner).toEqual(expect.objectContaining({ vetName: 'Marin Pet Hospital — (415) 479-8387' }));
+  });
+});
+
+describe('Behaviors, recall, feeding and meet and greet (Dec 23, 2026)', () => {
+  async function openDogPage() {
+    await goToOwnerStep();
+    fireEvent.click(screen.getByText('Edit'));
+    await userEvent.type(screen.getByPlaceholderText('Buddy'), 'Rex');
+    await userEvent.type(screen.getByPlaceholderText('Golden Retriever'), 'Labrador');
+    fireEvent.change(document.querySelector('input[type="date"]'), { target: { value: '2020-01-01' } });
+  }
+
+  test('the Behaviors group holds aggression, other behaviors and recall, then feeding, then health', async () => {
+    await openDogPage();
+    const order = ['Behaviors', 'Any aggression history toward people or dogs?',
+      'Please tell us about any other behaviors we should know about.',
+      'Does your dog come reliably when called, well enough for off-leash hikes?',
+      'Does your dog eat more than just kibble?', 'Any health conditions or heat sensitivity?']
+      .map(t => screen.getByText(t));
+    for (let i = 1; i < order.length; i++) {
+      expect(order[i - 1].compareDocumentPosition(order[i]) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    }
+    expect(screen.getByPlaceholderText('What happens, and what helps?')).toBeInTheDocument();
+    expect(screen.getByText(/carry a small daily per-ingredient charge/)).toBeInTheDocument();
+    // Recall's details box shows for either answer; feeding's only on Yes.
+    expect(screen.getByLabelText('Recall details')).toBeInTheDocument();
+    expect(screen.queryByLabelText('Feeding routine')).not.toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('Feeding extras'), { target: { value: 'yes' } });
+    expect(screen.getByLabelText('Feeding routine')).toBeInTheDocument();
+  });
+
+  test('Done needs the behaviors text and the recall and feeding answers', async () => {
+    await openDogPage();
+    const button = screen.getByText('Done');
+    answerDogQuestions({ behaviors: null, recall: null, eatsExtras: null });
+    expect(button).toBeDisabled();
+    fireEvent.change(screen.getByLabelText('Other behaviors'), { target: { value: '   ' } });
+    fireEvent.change(screen.getByLabelText('Recall'), { target: { value: 'no' } });
+    fireEvent.change(screen.getByLabelText('Feeding extras'), { target: { value: 'no' } });
+    expect(button).toBeDisabled(); // blank behaviors
+    fireEvent.change(screen.getByLabelText('Other behaviors'), { target: { value: 'None' } });
+    expect(button).not.toBeDisabled();
+  });
+
+  test('a new owner is asked for meet-and-greet times, and the answers and choices are submitted', async () => {
+    render(<App />);
+    fireEvent.click(screen.getAllByText('Book My Stay')[0]);
+    await userEvent.type(screen.getByPlaceholderText('(415) 555-0100'), '4155550100');
+    await userEvent.type(screen.getByPlaceholderText('Jane Smith'), 'Kim Miller');
+    await userEvent.type(screen.getByPlaceholderText('jane@email.com'), 'kim@test.com');
+    fireEvent.change(screen.getByDisplayValue('Select a Vet'), { target: { value: 'Marin Pet Hospital — (415) 479-8387' } });
+    fireEvent.click(screen.getByText('Edit'));
+    await userEvent.type(screen.getByPlaceholderText('Buddy'), 'Rex');
+    await userEvent.type(screen.getByPlaceholderText('Golden Retriever'), 'Labrador');
+    fireEvent.change(document.querySelector('input[type="date"]'), { target: { value: '2020-01-01' } });
+    answerDogQuestions({ behaviors: 'Slips out the gate', recall: 'no', eatsExtras: 'yes' });
+    fireEvent.change(screen.getByLabelText('Feeding routine'), { target: { value: 'Chicken topper' } });
+    fireEvent.click(screen.getByText('Done'));
+    await screen.findByText('Owner Information');
+    fireEvent.click(screen.getByText('Continue'));
+    await screen.findByText('Stay Dates');
+    expect(screen.getByText('Notes (medications, special instructions)')).toBeInTheDocument();
+    fireEvent.change(await screen.findByLabelText('First choice date'), { target: { value: STAY_CHECK_IN_ISO } });
+    fireEvent.change(screen.getByLabelText('First choice time'), { target: { value: '17:30' } });
+    await fillStep3();
+    await fillStep4();
+    fireEvent.click(screen.getByRole('checkbox'));
+    await userEvent.type(screen.getByPlaceholderText('Kim Miller'), 'Kim Miller');
+    fireEvent.click(screen.getByText('Submit Agreement'));
+
+    await waitFor(() => expect(supabase.functions.invoke).toHaveBeenCalledWith('submit-booking', expect.any(Object)));
+    const body = supabase.functions.invoke.mock.calls.find(c => c[0] === 'submit-booking')[1].body;
+    expect(body.dogs[0]).toEqual(expect.objectContaining({
+      behaviors: 'Slips out the gate', recall: 'no', eatsExtras: 'yes', feedingDetail: 'Chicken topper',
+    }));
+    expect(body.meetGreetOptions).toEqual([{ date: STAY_CHECK_IN_ISO, time: '17:30' }]);
+  });
+
+  test('a returning owner is not asked for a meet and greet', async () => {
+    mockInvokeDefaults({ 'lookup-client': async () => ({ data: { found: true, client: { owner_name: 'Kim Miller', dogs: [] } }, error: null }) });
+    await fillStep1();
+    await waitFor(() => expect(supabase.functions.invoke).toHaveBeenCalledWith('lookup-client', expect.any(Object)));
+    await act(async () => {});
+    expect(screen.queryByLabelText('First choice date')).not.toBeInTheDocument();
   });
 });
 
@@ -4220,6 +4304,7 @@ describe('My Stays — profiles, date changes, rebooking (client portal phase 3,
   const REX = {
     id: 'dog-rex', name: 'Rex', breed: 'Labrador', dob: '2020-01-01', spayNeuter: 'yes',
     aggressionHistory: 'no', aggressionDetail: '', healthConcerns: 'yes', healthDetail: 'Arthritis',
+    behaviors: 'None', recall: 'yes', recallDetail: '', eatsExtras: 'no', feedingDetail: '',
     photos: [{ path: 'rex-1.jpg', url: 'https://signed.test/rex-1.jpg' }],
   };
   const base = { drop_time: '09:00:00', pickup_time: '17:00:00', estimated_cost: 210, dogNames: ['Rex'], dogIds: ['dog-rex'] };
@@ -4267,6 +4352,7 @@ describe('My Stays — profiles, date changes, rebooking (client portal phase 3,
       dog: {
         id: 'dog-rex', breed: 'Lab Mix', dob: '2020-01-01', spayNeuter: 'yes',
         aggressionHistory: 'no', aggressionDetail: '', healthConcerns: 'yes', healthDetail: 'Arthritis',
+        behaviors: 'None', recall: 'yes', recallDetail: '', eatsExtras: 'no', feedingDetail: '',
         photoPaths: ['rex-1.jpg'],
       },
     });

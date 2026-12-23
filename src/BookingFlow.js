@@ -87,7 +87,22 @@ function StepOwner({ data, onChange, onNext, vetOptions, multiDogDiscount }) {
     } else {
       setFound(false);
     }
+    onChange('newOwner', !result?.found);
     setLooking(false);
+  }
+
+  // Continue quietly checks whether this phone belongs to an owner on file
+  // (Dec 23, 2026), so Stay Dates can ask a NEW owner for meet-and-greet
+  // times. Doesn't wait for the answer or fill anything in. A failed check
+  // counts as new - asking a returning owner is harmless, and submit-booking
+  // ignores the answer for a phone it already knows.
+  function continueToDates() {
+    if (!validate()) return;
+    const phone = data.ownerPhone.trim();
+    supabase.functions.invoke('lookup-client', { body: { phone } })
+      .then(({ data: result }) => onChange('newOwner', !result?.found))
+      .catch(() => onChange('newOwner', true));
+    onNext();
   }
 
   // "Add Dog" / delete (Sept 17, 2026 - replaced the old "Number of Dogs"
@@ -199,8 +214,32 @@ function StepOwner({ data, onChange, onNext, vetOptions, multiDogDiscount }) {
         )}
       </Field>
       <div className="step-actions">
-        <button className="btn-primary" onClick={() => validate() && onNext()} disabled={!canContinue}>Continue</button>
+        <button className="btn-primary" onClick={continueToDates} disabled={!canContinue}>Continue</button>
       </div>
+    </div>
+  );
+}
+
+// Two optional date + time choices for a new owner's meet and greet
+// (Dec 23, 2026). `value` is always a 2-entry array of {date, time}.
+function MeetGreetFields({ value, onChange }) {
+  const choices = value && value.length === 2 ? value : [{ date: '', time: '' }, { date: '', time: '' }];
+  function set(i, field, v) {
+    onChange(choices.map((c, j) => j === i ? { ...c, [field]: v } : c));
+  }
+  return (
+    <div className="meet-greet">
+      <label className="field-label">Please give us two dates and times when you could come for a meet and greet.</label>
+      {['First choice', 'Second choice'].map((label, i) => (
+        <div className="field-row" key={label}>
+          <Field label={`${label} date`}>
+            <input type="date" aria-label={`${label} date`} min={todayISO()} value={choices[i].date} onChange={e => set(i, 'date', e.target.value)} />
+          </Field>
+          <Field label={`${label} time`}>
+            <input type="time" aria-label={`${label} time`} value={choices[i].time} onChange={e => set(i, 'time', e.target.value)} />
+          </Field>
+        </div>
+      ))}
     </div>
   );
 }
@@ -318,7 +357,10 @@ function StepDates({ data, onChange, onNext, onBack, rate, minimumStay, multiDog
           )}
         </div>
       )}
-      <Field label="Notes (medications, feeding schedule, special instructions)">
+      {data.newOwner && !dateChange && (
+        <MeetGreetFields value={data.meetGreet} onChange={v => onChange('meetGreet', v)} />
+      )}
+      <Field label="Notes (medications, special instructions)">
         <textarea value={data.notes} onChange={e => onChange('notes', e.target.value)} rows={4} placeholder="Any instructions we should know for this stay..." />
       </Field>
       <div className="step-actions">

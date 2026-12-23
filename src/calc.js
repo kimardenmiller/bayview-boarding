@@ -241,6 +241,10 @@ export function emptyDog() {
     name: '', breed: '', dob: '', spayNeuter: '',
     aggressionHistory: '', aggressionDetail: '',
     healthConcerns: '', healthDetail: '',
+    // Dec 23, 2026: other behaviors (required text, "None" if none),
+    // recall yes/no (+ optional detail), eats more than kibble yes/no
+    // (+ optional detail).
+    behaviors: '', recall: '', recallDetail: '', eatsExtras: '', feedingDetail: '',
     // Any number of photos (Sept 21, 2026, multiple since Sept 22,
     // 2026), each tracking its own upload lifecycle - path (the
     // dog-photos Edge Function's Storage path once uploaded),
@@ -291,6 +295,9 @@ export function dogProfileErrors(dog) {
   // left admin with "Aggression noted:" and nothing after it).
   if (dog.aggressionHistory === 'yes' && !(dog.aggressionDetail || '').trim()) e.aggressionDetail = 'Please describe';
   if (dog.healthConcerns === 'yes' && !(dog.healthDetail || '').trim()) e.healthDetail = 'Please describe';
+  if (!(dog.behaviors || '').trim()) e.behaviors = 'Required - type "None" if there are none';
+  if (!dog.recall) e.recall = 'Please select an answer';
+  if (!dog.eatsExtras) e.eatsExtras = 'Please select an answer';
   return e;
 }
 
@@ -304,6 +311,8 @@ export function portalDogToFormDog(d) {
     name: d.name || '', breed: d.breed || '', dob: d.dob || '', spayNeuter: d.spayNeuter || '',
     aggressionHistory: d.aggressionHistory || '', aggressionDetail: d.aggressionDetail || '',
     healthConcerns: d.healthConcerns || '', healthDetail: d.healthDetail || '',
+    behaviors: d.behaviors || '', recall: d.recall || '', recallDetail: d.recallDetail || '',
+    eatsExtras: d.eatsExtras || '', feedingDetail: d.feedingDetail || '',
     photos: (d.photos || []).map(p => ({ path: p.path, previewUrl: p.url, uploading: false, error: null })),
   };
 }

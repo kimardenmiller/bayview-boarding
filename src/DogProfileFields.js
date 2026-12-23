@@ -3,8 +3,9 @@ import { calcAge, todayISO } from './calc';
 import Field from './Field';
 import resizeImage from './resizeImage';
 
-// A dog's profile fields (name, photos, breed, DOB, spay/neuter,
-// aggression, health) - moved out of BookingFlow's dog page (Oct 30,
+// A dog's profile fields (name, photos, breed, DOB, spay/neuter, a
+// Behaviors group - aggression, other behaviors, recall - then feeding
+// and health; the Behaviors group/feeding added Dec 23, 2026) - moved out of BookingFlow's dog page (Oct 30,
 // 2026) so My Stays' profile editor asks exactly the same questions the
 // same way. Its own module, like Field/CostBreakdown, so neither lazy
 // chunk has to import the other. `onField(field, value)` sets one field
@@ -95,15 +96,16 @@ export default function DogProfileFields({ dog, onField, errors, showName = true
         {age && <div style={{ fontSize: '0.78rem', color: '#7D9B76', marginTop: 4 }}>Age: {age}</div>}
       </Field>
       <Field label="Spayed / Neutered?" error={errors.spayNeuter}>
-        <select value={dog.spayNeuter} onChange={e => onField('spayNeuter', e.target.value)}>
+        <select aria-label="Spayed / Neutered?" value={dog.spayNeuter} onChange={e => onField('spayNeuter', e.target.value)}>
           <option value="">Select one</option>
           <option value="yes">Yes</option>
           <option value="no">No (over 1 year)</option>
           <option value="under1">Not yet (under 1 year)</option>
         </select>
       </Field>
+      <h3 className="dog-section-heading">Behaviors</h3>
       <Field label="Any aggression history toward people or dogs?" error={errors.aggressionHistory}>
-        <select value={dog.aggressionHistory} onChange={e => onField('aggressionHistory', e.target.value)}>
+        <select aria-label="Aggression history" value={dog.aggressionHistory} onChange={e => onField('aggressionHistory', e.target.value)}>
           <option value="">Select one</option>
           <option value="no">No</option>
           <option value="yes">Yes — I'll describe below</option>
@@ -114,8 +116,42 @@ export default function DogProfileFields({ dog, onField, errors, showName = true
           <textarea value={dog.aggressionDetail} onChange={e => onField('aggressionDetail', e.target.value)} rows={3} placeholder="Describe any known triggers or incidents" />
         </Field>
       )}
+      <Field
+        label={<strong>Please tell us about any other behaviors we should know about.</strong>}
+        hint={<em>For example, slipping out of doors or gates, pulling hard on a leash, counter surfing, or barking when guests arrive or when left alone. It's important that we know about any of these behaviors so we can plan ahead. If there are none, please type "None."</em>}
+        error={errors.behaviors}
+      >
+        <textarea aria-label="Other behaviors" value={dog.behaviors} onChange={e => onField('behaviors', e.target.value)} rows={3} placeholder="What happens, and what helps?" />
+      </Field>
+      <Field label="Does your dog come reliably when called, well enough for off-leash hikes?" error={errors.recall}>
+        <select aria-label="Recall" value={dog.recall} onChange={e => onField('recall', e.target.value)}>
+          <option value="">Select one</option>
+          <option value="no">No</option>
+          <option value="yes">Yes</option>
+        </select>
+      </Field>
+      <Field label="Tell us more about your dog's recall, and about any other commands your dog responds to.">
+        <textarea aria-label="Recall details" value={dog.recallDetail} onChange={e => onField('recallDetail', e.target.value)} rows={2} />
+      </Field>
+      <Field
+        label="Does your dog eat more than just kibble?"
+        hint="Extras include toppers, fresh or refrigerated food, or supplements."
+        error={errors.eatsExtras}
+      >
+        <div className="field-note"><em>Extras beyond plain kibble typically carry a small daily per-ingredient charge. We'll confirm your extras before we book your stay.</em></div>
+        <select aria-label="Feeding extras" value={dog.eatsExtras} onChange={e => onField('eatsExtras', e.target.value)}>
+          <option value="">Select one</option>
+          <option value="no">No</option>
+          <option value="yes">Yes</option>
+        </select>
+      </Field>
+      {dog.eatsExtras === 'yes' && (
+        <Field label="Please describe the feeding routine, including ingredients and how often.">
+          <textarea aria-label="Feeding routine" value={dog.feedingDetail} onChange={e => onField('feedingDetail', e.target.value)} rows={3} />
+        </Field>
+      )}
       <Field label="Any health conditions or heat sensitivity?" error={errors.healthConcerns}>
-        <select value={dog.healthConcerns} onChange={e => onField('healthConcerns', e.target.value)}>
+        <select aria-label="Health conditions" value={dog.healthConcerns} onChange={e => onField('healthConcerns', e.target.value)}>
           <option value="">Select one</option>
           <option value="no">No</option>
           <option value="yes">Yes — I'll describe below</option>

@@ -549,6 +549,7 @@ Deno.test("updateDog saves a client's own dog's profile (dogs only, never a past
       dog: {
         id: 'dog-rex', breed: ' Lab Mix ', dob: '2020-02-02', spayNeuter: 'yes',
         aggressionHistory: 'no', aggressionDetail: 'stale text', healthConcerns: 'yes', healthDetail: 'Arthritis',
+        behaviors: ' None ', recall: 'yes', recallDetail: 'Sit', eatsExtras: 'no', feedingDetail: 'stale',
         photoPaths: ['rex-2.jpg'],
       },
     }));
@@ -560,6 +561,11 @@ Deno.test("updateDog saves a client's own dog's profile (dogs only, never a past
     assertEquals(saved.aggression_detail, null); // "no" clears the old description
     assertEquals(saved.health_detail, 'Arthritis');
     assertEquals(saved.photo_paths, ['rex-2.jpg']);
+    assertEquals(saved.behaviors, 'None');
+    assertEquals(saved.recall, 'yes');
+    assertEquals(saved.recall_detail, 'Sit');
+    assertEquals(saved.eats_extras, 'no');
+    assertEquals(saved.feeding_detail, null); // "no" clears it
     assertEquals(saved.name, 'Rex'); // name isn't editable here
     assertEquals(stub.tables.stay_dogs[0].breed, 'Labrador');
     assertEquals((await res.json()).dogs[0].breed, 'Lab Mix');
@@ -570,7 +576,7 @@ Deno.test("updateDog saves a client's own dog's profile (dogs only, never a past
 
 Deno.test("updateDog refuses someone else's dog, a missing required answer, or bad photo paths - changing nothing", async () => {
   const { token, row } = await sessionFor(OWNER.id);
-  const good = { id: 'dog-rex', breed: 'Lab', dob: '2020-01-01', spayNeuter: 'yes', aggressionHistory: 'no', healthConcerns: 'no', photoPaths: [] };
+  const good = { id: 'dog-rex', breed: 'Lab', dob: '2020-01-01', spayNeuter: 'yes', aggressionHistory: 'no', healthConcerns: 'no', behaviors: 'None', recall: 'yes', eatsExtras: 'no', photoPaths: [] };
   const stub = stubBackend({ owners: [FULL_OWNER], portal_sessions: [row], settings: [SETTINGS_ROW], dogs: [{ ...REX }, { ...NOT_MINE }], stays: [] });
   try {
     for (const dog of [
@@ -579,6 +585,9 @@ Deno.test("updateDog refuses someone else's dog, a missing required answer, or b
       { ...good, aggressionHistory: 'maybe' },
       { ...good, aggressionHistory: 'yes', aggressionDetail: '  ' }, // a Yes needs its description
       { ...good, healthConcerns: 'yes' },
+      { ...good, behaviors: ' ' },
+      { ...good, recall: '' },
+      { ...good, eatsExtras: 'maybe' },
       { ...good, dob: '' },
       { ...good, photoPaths: ['../../etc'] },
       { ...good, photoPaths: 'rex.jpg' },

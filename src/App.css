@@ -20,6 +20,10 @@
 .feedback-entry { flex: 1; text-align: center; display: flex; align-items: center; justify-content: center; gap: 8px; }
 .feedback-badge { background: #C0392B; color: #fff; font-size: 0.72rem; font-weight: 700; min-width: 18px; height: 18px; border-radius: 9px; display: inline-flex; align-items: center; justify-content: center; padding: 0 5px; }
 .field-hint { font-size: 0.75rem; color: #938A7E; margin-bottom: 5px; }
+.meet-greet { margin-bottom: 18px; padding: 12px 14px; background: #342A19; border-radius: 6px; }
+.meet-greet .field { margin-bottom: 8px; }
+.field-note { font-size: 0.75rem; color: #DB9A6C; margin-bottom: 6px; }
+.dog-section-heading { font-size: 0.95rem; font-weight: 600; color: #A3B5C5; margin: 6px 0 12px; padding-top: 10px; border-top: 1px solid #4F422B; }
 .step-intro { font-size: 0.85rem; color: #938A7E; line-height: 1.5; margin-top: -8px; margin-bottom: 20px; }
 .dog-count-list { display: flex; flex-direction: column; gap: 6px; margin-bottom: 10px; }
 .dog-count-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 12px; background: #342A19; border-radius: 6px; font-size: 0.9rem; color: #C3BFBB; }

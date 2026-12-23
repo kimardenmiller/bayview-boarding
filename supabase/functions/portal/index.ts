@@ -176,7 +176,7 @@ const STAYS_SELECT =
   "id, check_in, check_out, drop_time, pickup_time, estimated_cost, number_of_dogs, approval_status, denial_reason, billed_at, paid_at, submitted_at, waiver_snapshot, notes, replaces_stay_id, cancelled_at, cancellation_fee, cancellation_fee_waived_at, stay_dogs(name, dog_id)";
 
 const DOGS_SELECT =
-  "id, name, breed, dob, spay_neuter, aggression_history, aggression_detail, health_concerns, health_detail, photo_paths";
+  "id, name, breed, dob, spay_neuter, aggression_history, aggression_detail, health_concerns, health_detail, behaviors, recall, recall_detail, eats_extras, feeding_detail, photo_paths";
 
 // Dog photos live in a private bucket (see admin-data) - signed for an hour
 // so the portal can show a dog's current photos while editing its profile
@@ -323,6 +323,11 @@ async function shapeDogs(supabase: Supabase, dogs: any[]) {
     aggressionDetail: d.aggression_detail ?? "",
     healthConcerns: d.health_concerns ?? "",
     healthDetail: d.health_detail ?? "",
+    behaviors: d.behaviors ?? "",
+    recall: d.recall ?? "",
+    recallDetail: d.recall_detail ?? "",
+    eatsExtras: d.eats_extras ?? "",
+    feedingDetail: d.feeding_detail ?? "",
     photos: (Array.isArray(d.photo_paths) ? d.photo_paths : []).map((path: string) => ({ path, url: urlByPath.get(path) ?? null })),
   }));
 }
@@ -355,6 +360,12 @@ async function updateDog(supabase: Supabase, token: unknown, dog: unknown): Prom
       (d.healthConcerns === "yes" && !String(d.healthDetail ?? "").trim())) {
     return json({ error: "Please describe each Yes answer." }, 400);
   }
+  // The Dec 23, 2026 questions, required the same way the form requires them.
+  const behaviors = String(d.behaviors ?? "").trim();
+  if (!behaviors) return json({ error: 'Please tell us about other behaviors (or type "None").' }, 400);
+  if (!YES_NO.includes(d.recall) || !YES_NO.includes(d.eatsExtras)) {
+    return json({ error: "Please answer the recall and feeding questions." }, 400);
+  }
   if (!Array.isArray(photoPaths) || photoPaths.length > MAX_PHOTOS_PER_DOG ||
       !photoPaths.every((p) => typeof p === "string" && PHOTO_PATH.test(p))) {
     return json({ error: "Those photos couldn't be saved. Please try uploading them again." }, 400);
@@ -368,6 +379,11 @@ async function updateDog(supabase: Supabase, token: unknown, dog: unknown): Prom
     aggression_detail: d.aggressionHistory === "yes" ? (String(d.aggressionDetail ?? "").trim() || null) : null,
     health_concerns: d.healthConcerns,
     health_detail: d.healthConcerns === "yes" ? (String(d.healthDetail ?? "").trim() || null) : null,
+    behaviors,
+    recall: d.recall,
+    recall_detail: String(d.recallDetail ?? "").trim() || null,
+    eats_extras: d.eatsExtras,
+    feeding_detail: d.eatsExtras === "yes" ? (String(d.feedingDetail ?? "").trim() || null) : null,
     photo_paths: photoPaths,
   }).eq("id", d.id).eq("owner_id", ownerId).select("id");
   if (error) throw error;

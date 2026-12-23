@@ -47,6 +47,8 @@ interface RawStayLink {
   name: string; breed: string; dob: string | null; spay_neuter: string | null;
   aggression_history: string | null; aggression_detail: string | null;
   health_concerns: string | null; health_detail: string | null;
+  behaviors: string | null; recall: string | null; recall_detail: string | null;
+  eats_extras: string | null; feeding_detail: string | null;
   photo_paths: string[];
   stay: Record<string, unknown> | null;
 }
@@ -66,6 +68,8 @@ function shapeDog(d: RawDog) {
       name: sd.name, breed: sd.breed, dob: sd.dob, spay_neuter: sd.spay_neuter,
       aggression_history: sd.aggression_history, aggression_detail: sd.aggression_detail,
       health_concerns: sd.health_concerns, health_detail: sd.health_detail,
+      behaviors: sd.behaviors, recall: sd.recall, recall_detail: sd.recall_detail,
+      eats_extras: sd.eats_extras, feeding_detail: sd.feeding_detail,
       photo_paths: sd.photo_paths || [],
       ...sd.stay,
     } as Record<string, unknown>))
@@ -74,7 +78,7 @@ function shapeDog(d: RawDog) {
 }
 
 const DOGS_SELECT =
-  "id, name, breed, dob, spay_neuter, aggression_history, aggression_detail, health_concerns, health_detail, owner:owners(id, name, phone, email, vet_name, daycare_enabled, daycare_rate), stay_dogs(name, breed, dob, spay_neuter, aggression_history, aggression_detail, health_concerns, health_detail, photo_paths, stay:stays(id, check_in, check_out, drop_time, pickup_time, notes, estimated_cost, number_of_dogs, submitted_at, waiver_snapshot, billed_at, paid_at, approval_status, approved_at, denied_at, denial_reason, replaces_stay_id, cancelled_at, cancelled_by, cancellation_fee, cancellation_fee_waived_at, statement_id, stay_type, day_rate, waiver_stay_id))";
+  "id, name, breed, dob, spay_neuter, aggression_history, aggression_detail, health_concerns, health_detail, behaviors, recall, recall_detail, eats_extras, feeding_detail, owner:owners(id, name, phone, email, vet_name, daycare_enabled, daycare_rate), stay_dogs(name, breed, dob, spay_neuter, aggression_history, aggression_detail, health_concerns, health_detail, behaviors, recall, recall_detail, eats_extras, feeding_detail, photo_paths, stay:stays(id, check_in, check_out, drop_time, pickup_time, notes, estimated_cost, number_of_dogs, submitted_at, waiver_snapshot, billed_at, paid_at, approval_status, approved_at, denied_at, denial_reason, replaces_stay_id, cancelled_at, cancelled_by, cancellation_fee, cancellation_fee_waived_at, statement_id, stay_type, day_rate, waiver_stay_id, meet_greet_options))";
 
 const DOG_PHOTOS_BUCKET = "dog-photos";
 // A dog photo's Storage bucket is private (see the Sept 21, 2026
@@ -472,7 +476,7 @@ export async function handleRequest(req: Request): Promise<Response> {
       { error: Response } | { dogs: Array<Record<string, unknown>>; waiverStayId: string }
     > {
       const { data: dogRows, error: dogsErr } = await supabase.from("dogs")
-        .select("id, name, breed, dob, spay_neuter, aggression_history, aggression_detail, health_concerns, health_detail, photo_paths")
+        .select("id, name, breed, dob, spay_neuter, aggression_history, aggression_detail, health_concerns, health_detail, behaviors, recall, recall_detail, eats_extras, feeding_detail, photo_paths")
         .eq("owner_id", ownerId).in("id", ids);
       if (dogsErr) throw dogsErr;
       const dogs = (dogRows ?? []) as Array<Record<string, unknown>>;
@@ -506,6 +510,8 @@ export async function handleRequest(req: Request): Promise<Response> {
         stay_id: newStayId, dog_id: d.id, name: d.name, breed: d.breed, dob: d.dob, spay_neuter: d.spay_neuter,
         aggression_history: d.aggression_history, aggression_detail: d.aggression_detail,
         health_concerns: d.health_concerns, health_detail: d.health_detail,
+        behaviors: d.behaviors, recall: d.recall, recall_detail: d.recall_detail,
+        eats_extras: d.eats_extras, feeding_detail: d.feeding_detail,
         photo_paths: Array.isArray(d.photo_paths) ? d.photo_paths : [],
       })));
       if (linkErr) throw linkErr;
