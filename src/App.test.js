@@ -1,7 +1,7 @@
 import { render, screen, fireEvent, waitFor, within, act } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import App from './App';
-import { formatDate, calcAge, calcCost, calcCostBreakdown, formatCostBreakdownText, isHolidayNight, getHolidayWindows, todayISO, formatMoney, isoFromLocalDate, formatTime12h, groupPortalStays, formatCancellationPolicy, policyCancellationFee, buildStatement, formatShortDate, calcDaycareCost, formatDaycareBreakdownText } from './calc';
+import { formatDate, calcAge, calcCost, calcCostBreakdown, formatCostBreakdownText, isHolidayNight, getHolidayWindows, todayISO, formatMoney, isoFromLocalDate, formatTime12h, groupPortalStays, formatCancellationPolicy, policyCancellationFee, buildStatement, formatShortDate, calcDaycareCost, formatDaycareBreakdownText, dogAnswerLines } from './calc';
 import { supabase } from './supabase';
 import { SETTINGS } from './settings';
 
@@ -2457,6 +2457,33 @@ describe('Admin — logged in — Requests', () => {
     expect(within(card).getByText(/Health note: Yes, no details given\./)).toBeInTheDocument();
   });
 
+  test('each dog shows Behaviors, Feeding and Recall, bold when they need attention, and meet-and-greet times sit at the top (Dec 23, 2026)', async () => {
+    const dogs = [{
+      ...REQUESTS_DOGS[0],
+      stays: [{
+        ...REQUESTS_DOGS[0].stays[0],
+        behaviors: 'Slips out the gate', recall: 'no', recall_detail: 'Sit only',
+        eats_extras: 'yes', feeding_detail: 'Raw topper',
+        meet_greet_options: [{ date: '2099-01-05', time: '17:30' }, { date: '2099-01-06', time: null }],
+      }],
+    }];
+    await loginAsAdminWithRequests(dogs);
+    const card = within(document.querySelector('.requests-section')).getByText('Bud — Kim').closest('.stay-card');
+    expect(within(card).getByText(/Meet and greet \(new client\)/)).toHaveTextContent('01/05/2099 at 5:30 PM or 01/06/2099');
+    fireEvent.click(within(card).getByText('View'));
+    expect(within(card).getByText('Slips out the gate').tagName).toBe('STRONG');
+    expect(within(card).getByText('Yes — Raw topper').tagName).toBe('STRONG');
+    expect(within(card).getByText('No — Sit only').tagName).toBe('STRONG');
+  });
+
+  test('an older stay with none of the new answers shows "Not answered." for each', async () => {
+    await loginAsAdminWithRequests();
+    const card = within(document.querySelector('.requests-section')).getByText('Bud — Kim').closest('.stay-card');
+    fireEvent.click(within(card).getByText('View'));
+    expect(within(card).getAllByText(/Not answered\./)).toHaveLength(3);
+    expect(within(card).queryByText(/Meet and greet/)).not.toBeInTheDocument();
+  });
+
   test('a friendly empty state shows when there are no pending requests', async () => {
     await loginAsAdminWithRequests([]);
     expect(screen.getByText('No pending requests right now.')).toBeInTheDocument();
@@ -4674,6 +4701,23 @@ describe('Admin — Clients and statements', () => {
     await login([]);
     openAdminTab('Messages');
     expect(screen.getByDisplayValue(/Statement:/)).toBeInTheDocument();
+  });
+});
+
+describe('dogAnswerLines (Dec 23, 2026)', () => {
+  test('flags behaviors other than "None", extras beyond kibble, and no reliable recall', () => {
+    const lines = dogAnswerLines({ behaviors: 'none.', recall: 'yes', recall_detail: 'Sit', eats_extras: 'no', feeding_detail: 'ignored' });
+    expect(lines).toEqual([
+      { label: 'Behaviors', text: 'none.', flagged: false },
+      { label: 'Feeding', text: 'No', flagged: false },
+      { label: 'Recall', text: 'Yes — Sit', flagged: false },
+    ]);
+    const flagged = dogAnswerLines({ behaviors: 'Barks', recall: 'no', eats_extras: 'yes', feeding_detail: '' });
+    expect(flagged.map(l => [l.text, l.flagged])).toEqual([['Barks', true], ['Yes', true], ['No', true]]);
+  });
+
+  test('an older stay shows "Not answered." unflagged', () => {
+    expect(dogAnswerLines({}).map(l => [l.text, l.flagged])).toEqual([['Not answered.', false], ['Not answered.', false], ['Not answered.', false]]);
   });
 });
 

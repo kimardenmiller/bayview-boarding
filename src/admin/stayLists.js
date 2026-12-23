@@ -24,6 +24,8 @@ export function perDogEntryFor(d, s) {
     name: d.name, breed: s.breed, dob: s.dob,
     aggression_history: s.aggression_history, aggression_detail: s.aggression_detail,
     health_concerns: s.health_concerns, health_detail: s.health_detail,
+    behaviors: s.behaviors, recall: s.recall, recall_detail: s.recall_detail,
+    eats_extras: s.eats_extras, feeding_detail: s.feeding_detail,
     photoUrls: s.photoUrls || [],
   };
 }
@@ -150,6 +152,8 @@ export function buildStayLists(dogs, today = todayISO()) {
       id: d.id, name: d.name, breed: d.breed, dob: d.dob, spay_neuter: d.spay_neuter,
       aggression_history: d.aggression_history, aggression_detail: d.aggression_detail,
       health_concerns: d.health_concerns, health_detail: d.health_detail,
+      behaviors: d.behaviors, recall: d.recall, recall_detail: d.recall_detail,
+      eats_extras: d.eats_extras, feeding_detail: d.feeding_detail,
     });
     c.dogRecords.push(d);
   });

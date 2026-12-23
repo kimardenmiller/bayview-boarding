@@ -1,4 +1,5 @@
 import { formatDate, calcAge, formatMoney, policyCancellationFee, formatDaycareBreakdownText, yesDetailText } from '../calc';
+import { DogAnswers, MeetGreetTimes } from './DogAnswers';
 import CostBreakdown from '../CostBreakdown';
 import Field from '../Field';
 import { useAdminData } from './AdminData';
@@ -188,6 +189,7 @@ export function RequestCard({ stay: s }) {
         </button>
       </div>
       <div className="stay-meta">{formatDate(s.check_in)} – {formatDate(s.check_out)}</div>
+      <MeetGreetTimes options={s.meet_greet_options} />
       {s.replaces_stay_id && (
         <div className="stay-meta" style={{ color: '#B7791F' }}>
           Date change for their {stayById.has(s.replaces_stay_id)
@@ -217,6 +219,7 @@ export function RequestCard({ stay: s }) {
                   )}
                   {pd.aggression_history === 'yes' && <div className="stay-flag">⚠ {s.perDog.length > 1 ? `${pd.name}: ` : ''}Aggression noted: {yesDetailText(pd.aggression_detail)}</div>}
                   {pd.health_concerns === 'yes' && <div className="stay-flag">⚕ {s.perDog.length > 1 ? `${pd.name}: ` : ''}Health note: {yesDetailText(pd.health_detail)}</div>}
+                  <DogAnswers dog={pd} prefix={s.perDog.length > 1 ? `${pd.name} — ` : ''} />
                 </div>
               ))}
               {s.notes && <div className="stay-notes">"{s.notes}"</div>}
@@ -371,6 +374,7 @@ export function StayCard({ stay: s, summary }) {
                   )}
                   {pd.aggression_history === 'yes' && <div className="stay-flag">⚠ {s.perDog.length > 1 ? `${pd.name}: ` : ''}Aggression noted: {yesDetailText(pd.aggression_detail)}</div>}
                   {pd.health_concerns === 'yes' && <div className="stay-flag">⚕ {s.perDog.length > 1 ? `${pd.name}: ` : ''}Health note: {yesDetailText(pd.health_detail)}</div>}
+                  <DogAnswers dog={pd} prefix={s.perDog.length > 1 ? `${pd.name} — ` : ''} />
                 </div>
               ))}
               {s.notes && <div className="stay-notes">"{s.notes}"</div>}

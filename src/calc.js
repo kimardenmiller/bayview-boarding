@@ -460,3 +460,30 @@ export function formatDaycareBreakdownText(b, multiDogDiscount) {
   }
   return lines.join('\n');
 }
+
+// The Dec 23, 2026 questions as admin sees them: Behaviors, Feeding and
+// Recall, each {label, text, flagged}. `flagged` (shown bold) means
+// behaviors other than "None", extras beyond kibble, or no reliable
+// recall. A stay from before the questions existed shows "Not answered."
+export function dogAnswerLines(d) {
+  const detail = v => (v || '').trim();
+  const answer = (yesNo, extra) => {
+    const word = yesNo === 'yes' ? 'Yes' : 'No';
+    return extra ? `${word} — ${extra}` : word;
+  };
+  const behaviors = detail(d.behaviors);
+  const isNone = /^none\.?$/i.test(behaviors);
+  return [
+    { label: 'Behaviors', text: behaviors || 'Not answered.', flagged: !!behaviors && !isNone },
+    {
+      label: 'Feeding',
+      text: d.eats_extras ? answer(d.eats_extras, d.eats_extras === 'yes' ? detail(d.feeding_detail) : '') : 'Not answered.',
+      flagged: d.eats_extras === 'yes',
+    },
+    {
+      label: 'Recall',
+      text: d.recall ? answer(d.recall, detail(d.recall_detail)) : 'Not answered.',
+      flagged: d.recall === 'no',
+    },
+  ];
+}

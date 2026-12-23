@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { DogAnswers } from './DogAnswers';
 import { buildStatement, calcAge, calcCostBreakdown, calcDaycareCost, formatDate, formatMoney, isoFromLocalDate, todayISO, yesDetailText } from '../calc';
 import CostBreakdown from '../CostBreakdown';
 import Field from '../Field';
@@ -86,6 +87,7 @@ function ClientPage({ client: c, onBack }) {
             </div>
             {d.aggression_history === 'yes' && <div className="stay-flag">⚠ Aggression noted: {yesDetailText(d.aggression_detail)}</div>}
             {d.health_concerns === 'yes' && <div className="stay-flag">⚕ Health note: {yesDetailText(d.health_detail)}</div>}
+            <DogAnswers dog={d} />
           </div>
         ))}
       </div>
