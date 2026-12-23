@@ -110,7 +110,7 @@ export default function DogProfileFields({ dog, onField, errors, showName = true
         </select>
       </Field>
       {dog.aggressionHistory === 'yes' && (
-        <Field label="Please describe">
+        <Field label="Please describe" error={errors.aggressionDetail}>
           <textarea value={dog.aggressionDetail} onChange={e => onField('aggressionDetail', e.target.value)} rows={3} placeholder="Describe any known triggers or incidents" />
         </Field>
       )}
@@ -122,7 +122,7 @@ export default function DogProfileFields({ dog, onField, errors, showName = true
         </select>
       </Field>
       {dog.healthConcerns === 'yes' && (
-        <Field label="Please describe">
+        <Field label="Please describe" error={errors.healthDetail}>
           <textarea value={dog.healthDetail} onChange={e => onField('healthDetail', e.target.value)} rows={3} placeholder="Describe any conditions, limitations, or sensitivities" />
         </Field>
       )}

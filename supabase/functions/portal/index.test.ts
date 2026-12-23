@@ -577,6 +577,8 @@ Deno.test("updateDog refuses someone else's dog, a missing required answer, or b
       { ...good, id: 'dog-other' },
       { ...good, breed: '  ' },
       { ...good, aggressionHistory: 'maybe' },
+      { ...good, aggressionHistory: 'yes', aggressionDetail: '  ' }, // a Yes needs its description
+      { ...good, healthConcerns: 'yes' },
       { ...good, dob: '' },
       { ...good, photoPaths: ['../../etc'] },
       { ...good, photoPaths: 'rex.jpg' },

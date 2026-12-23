@@ -1597,6 +1597,22 @@ describe('Dog pages', () => {
     expect(button).not.toBeDisabled();
   });
 
+  test('a Yes on aggression or health keeps Done disabled until it is described (Dec 23, 2026)', async () => {
+    await goToOwnerStep();
+    fireEvent.click(screen.getByText('Edit'));
+    await userEvent.type(screen.getByPlaceholderText('Buddy'), 'Rex');
+    await userEvent.type(screen.getByPlaceholderText('Golden Retriever'), 'Labrador');
+    fireEvent.change(document.querySelector('input[type="date"]'), { target: { value: '2020-01-01' } });
+    const selects = document.querySelectorAll('select');
+    fireEvent.change(selects[0], { target: { value: 'yes' } });
+    fireEvent.change(selects[1], { target: { value: 'yes' } }); // aggression
+    fireEvent.change(selects[2], { target: { value: 'no' } });
+    const button = screen.getByText('Done');
+    expect(button).toBeDisabled();
+    await userEvent.type(screen.getByPlaceholderText(/known triggers/), 'Nips at bikes');
+    expect(button).not.toBeDisabled();
+  });
+
   test('calculates age from DOB', async () => {
     await goToOwnerStep();
     fireEvent.click(screen.getByText('Edit'));
@@ -2339,6 +2355,22 @@ describe('Admin — logged in — Requests', () => {
     expect(within(card).getByText(/Labrador/)).toBeInTheDocument();
     expect(within(card).getByText(/Aggression noted: Growls at the mail carrier/)).toBeInTheDocument();
     expect(within(card).getByText(/Health note: Hip dysplasia/)).toBeInTheDocument();
+  });
+
+  test('a Yes left without a description shows "Yes, no details given." instead of a bare label (Dec 23, 2026)', async () => {
+    const dogsWithBlank = [{
+      ...REQUESTS_DOGS[0],
+      stays: [{
+        ...REQUESTS_DOGS[0].stays[0],
+        aggression_history: 'yes', aggression_detail: null,
+        health_concerns: 'yes', health_detail: '  ',
+      }],
+    }];
+    await loginAsAdminWithRequests(dogsWithBlank);
+    const card = within(document.querySelector('.requests-section')).getByText('Bud — Kim').closest('.stay-card');
+    fireEvent.click(within(card).getByText('View'));
+    expect(within(card).getByText(/Aggression noted: Yes, no details given\./)).toBeInTheDocument();
+    expect(within(card).getByText(/Health note: Yes, no details given\./)).toBeInTheDocument();
   });
 
   test('a friendly empty state shows when there are no pending requests', async () => {

@@ -150,6 +150,19 @@ async function checkDateChange(supabase: any, body: BookingInput, phone: string)
   return null;
 }
 
+// Drops a blank `detailKey` from the profile update when the answer is
+// still "yes" and the dog already has a note on file, so it's kept.
+export function keepProfileNote(
+  dogFields: Record<string, unknown>,
+  existing: Record<string, unknown>,
+  answerKey: string,
+  detailKey: string,
+) {
+  if (dogFields[answerKey] === "yes" && !dogFields[detailKey] && existing[detailKey]) {
+    delete dogFields[detailKey];
+  }
+}
+
 export async function handleRequest(req: Request): Promise<Response> {
   if (req.method === "OPTIONS") {
     return new Response("ok", { headers: corsHeaders });
@@ -197,7 +210,7 @@ export async function handleRequest(req: Request): Promise<Response> {
     // Find-or-create each dog by (owner, case-insensitive name) - a
     // returning dog updates its existing profile rather than duplicating.
     const { data: existingDogs, error: dogsLookupErr } = await supabase
-      .from("dogs").select("id, name, photo_paths").eq("owner_id", ownerId);
+      .from("dogs").select("id, name, photo_paths, aggression_detail, health_detail").eq("owner_id", ownerId);
     if (dogsLookupErr) throw dogsLookupErr;
 
     const dogIds: string[] = [];
@@ -226,6 +239,12 @@ export async function handleRequest(req: Request): Promise<Response> {
       };
       if (d.photoPaths && d.photoPaths.length > 0) dogFields.photo_paths = d.photoPaths;
       if (match) {
+        // A Yes with an empty description never erases a note already on
+        // the profile (Dec 23, 2026 - a quick second booking blanked
+        // Loochu's). The stay's own snapshot below still records exactly
+        // what was typed this time.
+        keepProfileNote(dogFields, match, "aggression_history", "aggression_detail");
+        keepProfileNote(dogFields, match, "health_concerns", "health_detail");
         const { error: updErr } = await supabase.from("dogs").update(dogFields).eq("id", match.id);
         if (updErr) throw updErr;
         dogIds.push(match.id);

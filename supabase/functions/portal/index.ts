@@ -350,6 +350,11 @@ async function updateDog(supabase: Supabase, token: unknown, dog: unknown): Prom
   if (!YES_NO.includes(d.aggressionHistory) || !YES_NO.includes(d.healthConcerns)) {
     return json({ error: "Please answer the aggression and health questions." }, 400);
   }
+  // A Yes needs its description (Dec 23, 2026), same rule as the form.
+  if ((d.aggressionHistory === "yes" && !String(d.aggressionDetail ?? "").trim()) ||
+      (d.healthConcerns === "yes" && !String(d.healthDetail ?? "").trim())) {
+    return json({ error: "Please describe each Yes answer." }, 400);
+  }
   if (!Array.isArray(photoPaths) || photoPaths.length > MAX_PHOTOS_PER_DOG ||
       !photoPaths.every((p) => typeof p === "string" && PHOTO_PATH.test(p))) {
     return json({ error: "Those photos couldn't be saved. Please try uploading them again." }, 400);

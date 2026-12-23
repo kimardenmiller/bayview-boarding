@@ -264,7 +264,15 @@ export function emptyDog() {
 // the owner page at all (Sept 17, 2026 - dog editing moved off a forced
 // sequential per-dog flow and onto this "Edit" list instead).
 export function dogIsComplete(dog) {
-  return !!(dog.name.trim() && dog.breed.trim() && dog.dob && dog.spayNeuter && dog.aggressionHistory && dog.healthConcerns);
+  return Object.keys(dogProfileErrors(dog)).length === 0;
+}
+
+// What a stay card shows after "Aggression noted:"/"Health note:" (Dec
+// 23, 2026): the owner's own text, or a plain statement that they ticked
+// Yes without describing it - a bare label read like a display bug.
+export function yesDetailText(detail) {
+  const text = (detail || '').trim();
+  return text || 'Yes, no details given.';
 }
 
 // The dog page's own per-field errors - shared by the booking form's dog
@@ -279,6 +287,10 @@ export function dogProfileErrors(dog) {
   if (!dog.spayNeuter) e.spayNeuter = 'Required';
   if (!dog.aggressionHistory) e.aggressionHistory = 'Please select an answer';
   if (!dog.healthConcerns) e.healthConcerns = 'Please select an answer';
+  // A Yes needs its description (Dec 23, 2026, on request - a blank one
+  // left admin with "Aggression noted:" and nothing after it).
+  if (dog.aggressionHistory === 'yes' && !(dog.aggressionDetail || '').trim()) e.aggressionDetail = 'Please describe';
+  if (dog.healthConcerns === 'yes' && !(dog.healthDetail || '').trim()) e.healthDetail = 'Please describe';
   return e;
 }
 

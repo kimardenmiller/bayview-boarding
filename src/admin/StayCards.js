@@ -1,4 +1,4 @@
-import { formatDate, calcAge, formatMoney, policyCancellationFee, formatDaycareBreakdownText } from '../calc';
+import { formatDate, calcAge, formatMoney, policyCancellationFee, formatDaycareBreakdownText, yesDetailText } from '../calc';
 import CostBreakdown from '../CostBreakdown';
 import Field from '../Field';
 import { useAdminData } from './AdminData';
@@ -215,8 +215,8 @@ export function RequestCard({ stay: s }) {
                       {pd.dob && ` · DOB: ${formatDate(pd.dob)} · Age: ${calcAge(pd.dob)}`}
                     </div>
                   )}
-                  {pd.aggression_history === 'yes' && <div className="stay-flag">⚠ {s.perDog.length > 1 ? `${pd.name}: ` : ''}Aggression noted: {pd.aggression_detail}</div>}
-                  {pd.health_concerns === 'yes' && <div className="stay-flag">⚕ {s.perDog.length > 1 ? `${pd.name}: ` : ''}Health note: {pd.health_detail}</div>}
+                  {pd.aggression_history === 'yes' && <div className="stay-flag">⚠ {s.perDog.length > 1 ? `${pd.name}: ` : ''}Aggression noted: {yesDetailText(pd.aggression_detail)}</div>}
+                  {pd.health_concerns === 'yes' && <div className="stay-flag">⚕ {s.perDog.length > 1 ? `${pd.name}: ` : ''}Health note: {yesDetailText(pd.health_detail)}</div>}
                 </div>
               ))}
               {s.notes && <div className="stay-notes">"{s.notes}"</div>}
@@ -369,8 +369,8 @@ export function StayCard({ stay: s, summary }) {
                       {pd.dob && `${pd.breed ? ' · ' : ''}DOB: ${formatDate(pd.dob)} · Age at stay: ${calcAge(pd.dob)}`}
                     </div>
                   )}
-                  {pd.aggression_history === 'yes' && <div className="stay-flag">⚠ {s.perDog.length > 1 ? `${pd.name}: ` : ''}Aggression noted: {pd.aggression_detail}</div>}
-                  {pd.health_concerns === 'yes' && <div className="stay-flag">⚕ {s.perDog.length > 1 ? `${pd.name}: ` : ''}Health note: {pd.health_detail}</div>}
+                  {pd.aggression_history === 'yes' && <div className="stay-flag">⚠ {s.perDog.length > 1 ? `${pd.name}: ` : ''}Aggression noted: {yesDetailText(pd.aggression_detail)}</div>}
+                  {pd.health_concerns === 'yes' && <div className="stay-flag">⚕ {s.perDog.length > 1 ? `${pd.name}: ` : ''}Health note: {yesDetailText(pd.health_detail)}</div>}
                 </div>
               ))}
               {s.notes && <div className="stay-notes">"{s.notes}"</div>}

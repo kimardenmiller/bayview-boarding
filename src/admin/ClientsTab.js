@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { buildStatement, calcAge, calcCostBreakdown, calcDaycareCost, formatDate, formatMoney, isoFromLocalDate, todayISO } from '../calc';
+import { buildStatement, calcAge, calcCostBreakdown, calcDaycareCost, formatDate, formatMoney, isoFromLocalDate, todayISO, yesDetailText } from '../calc';
 import CostBreakdown from '../CostBreakdown';
 import Field from '../Field';
 import { DEFAULT_DAYCARE_RATE } from '../defaults';
@@ -84,8 +84,8 @@ function ClientPage({ client: c, onBack }) {
               {d.dob ? ` · DOB: ${formatDate(d.dob)} · Age: ${calcAge(d.dob)}` : ''}
               {d.spay_neuter ? ` · Spayed/neutered: ${d.spay_neuter}` : ''}
             </div>
-            {d.aggression_history === 'yes' && <div className="stay-flag">⚠ Aggression noted: {d.aggression_detail}</div>}
-            {d.health_concerns === 'yes' && <div className="stay-flag">⚕ Health note: {d.health_detail}</div>}
+            {d.aggression_history === 'yes' && <div className="stay-flag">⚠ Aggression noted: {yesDetailText(d.aggression_detail)}</div>}
+            {d.health_concerns === 'yes' && <div className="stay-flag">⚕ Health note: {yesDetailText(d.health_detail)}</div>}
           </div>
         ))}
       </div>

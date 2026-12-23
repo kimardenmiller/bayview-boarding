@@ -63,7 +63,7 @@ function stubSupabase() {
       if (method === 'GET') {
         const ownerId = eqValue(url.searchParams, 'owner_id');
         const rows = db.dogs.filter((d) => d.owner_id === ownerId);
-        return new Response(JSON.stringify(rows.map((d) => ({ id: d.id, name: d.name, photo_paths: d.photo_paths ?? [] }))), { status: 200 });
+        return new Response(JSON.stringify(rows.map((d) => ({ id: d.id, name: d.name, photo_paths: d.photo_paths ?? [], aggression_detail: d.aggression_detail ?? null, health_detail: d.health_detail ?? null }))), { status: 200 });
       }
       if (method === 'POST') {
         const row = { id: `dog-${++dogSeq}`, ...body };
@@ -415,6 +415,25 @@ Deno.test('stay_dogs carries a frozen snapshot of what was declared for that sta
     assertEquals(stub.db.stayDogs[1].aggression_detail, 'Growls at the mail carrier');
     assertEquals(stub.db.stayDogs[0].name, 'Rex');
     assertEquals(stub.db.stayDogs[0].breed, 'Labrador');
+  } finally {
+    stub.restore();
+  }
+});
+
+Deno.test('a Yes with an empty description keeps the note already on the profile, but the stay records it blank (Dec 23, 2026)', async () => {
+  const stub = stubSupabase();
+  try {
+    await handleRequest(postRequest(validBooking({
+      dogs: [{ name: 'Rex', breed: 'Labrador', aggressionHistory: 'yes', aggressionDetail: 'Nips at bikes', healthConcerns: 'yes', healthDetail: 'Arthritis' }],
+    })));
+    await handleRequest(postRequest(validBooking({
+      dogs: [{ name: 'Rex', breed: 'Labrador', aggressionHistory: 'yes', aggressionDetail: '', healthConcerns: 'no', healthDetail: '' }],
+    })));
+
+    assertEquals(stub.db.dogs[0].aggression_detail, 'Nips at bikes'); // kept
+    assertEquals(stub.db.dogs[0].health_concerns, 'no');
+    assertEquals(stub.db.dogs[0].health_detail, null); // a No clears it
+    assertEquals(stub.db.stayDogs[1].aggression_detail, null); // the stay's own record is what was typed
   } finally {
     stub.restore();
   }
