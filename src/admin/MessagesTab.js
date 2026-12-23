@@ -21,6 +21,7 @@ export const TEMPLATE_LABELS = [
   { key: 'cancellationFee', label: 'Cancellation Fee Bill' },
   { key: 'statement', label: 'Statement' },
   { key: 'daycareBilling', label: 'Daycare Billing' },
+  { key: 'extraCharges', label: 'Extra Charges (Resend Confirmation)' },
 ];
 
 const textarea = { width: '100%', padding: '8px 10px', border: '1.5px solid #3D3F42', borderRadius: 6, fontSize: '0.82rem', fontFamily: 'inherit' };
@@ -63,7 +64,7 @@ function MessagesEditor() {
       <div className="rate-setting sms-editor">
         <label className="field-label">SMS Message Templates</label>
         <div style={{ fontSize: '0.72rem', color: '#938A7E', marginBottom: 10 }}>
-          Placeholders: {'{firstName} {dogName} {dogVerb} {dropDate} {dropTime} {pickDate} {pickTime} {estimatedCost} {finalCost} {billingBreakdown} {packingList} {primaryManagerPhone} {secondaryManagerPhone} {denialReason} (Booking Declined only) {cancellationFeeNote} (Stay Cancelled only)'}
+          Placeholders: {'{firstName} {dogName} {dogVerb} {dropDate} {dropTime} {pickDate} {pickTime} {estimatedCost} {finalCost} {billingBreakdown} {packingList} {primaryManagerPhone} {secondaryManagerPhone} {denialReason} (Booking Declined only) {cancellationFeeNote} (Stay Cancelled only) {extraCharges} {extraChargesNote} (a request\'s extra charges; the note is blank when there are none)'}
         </div>
 
         <div className="text-footer-editor" style={{ marginBottom: 12 }}>

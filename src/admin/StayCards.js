@@ -127,7 +127,7 @@ function EditFields({ stay, showRates, breakdown }) {
           </Field>
         </div>
       )}
-      <CostBreakdown breakdown={breakdown} multiDogDiscount={settings.multiDogDiscount} />
+      <CostBreakdown breakdown={breakdown} multiDogDiscount={settings.multiDogDiscount} extraCharges={s.extra_charges} />
       <CostInput stay={s} />
     </>
   );
@@ -165,6 +165,51 @@ function DaycareBreakdown({ stay }) {
 function StatusText({ text }) {
   if (!text) return null;
   return <span className="field-error" style={{ fontSize: '0.78rem' }}>{text}</span>;
+}
+
+// A request's extra charges (Dec 23, 2026): lines admin types in after
+// reading the feeding answer - a description, $ per day and days (every
+// night of the stay by default). Save Charges stores them and adds them
+// to the estimate; Resend Confirmation texts them to the owner.
+function ExtraChargesBox({ stay: s }) {
+  const {
+    extraLinesFor, extrasDirty, setExtraLines, addExtraLine, discardExtraLines, saveExtraCharges,
+    resendConfirmation, savingExtrasId, extrasStatus,
+  } = useAdminData();
+  const lines = extraLinesFor(s);
+  const dirty = extrasDirty(s);
+  const busy = savingExtrasId === s.id;
+  const setField = (i, field, value) => setExtraLines(s.id, lines.map((l, j) => j === i ? { ...l, [field]: value } : l));
+  return (
+    <div className="extra-charges">
+      <div className="field-label" style={{ marginBottom: 4 }}>Extra charges</div>
+      {lines.map((l, i) => (
+        <div className="extra-charge-row" key={i}>
+          <input aria-label={`Extra charge ${i + 1} description`} placeholder="Refrigerated food" value={l.description} onChange={e => setField(i, 'description', e.target.value)} />
+          <input aria-label={`Extra charge ${i + 1} per day`} type="number" min="0" step="0.01" placeholder="$/day" value={l.perDay} onChange={e => setField(i, 'perDay', e.target.value)} />
+          <input aria-label={`Extra charge ${i + 1} days`} type="number" min="1" step="1" placeholder="days" value={l.days} onChange={e => setField(i, 'days', e.target.value)} />
+          <button type="button" className="btn-secondary" style={smallBtn} aria-label={`Remove extra charge ${i + 1}`} onClick={() => setExtraLines(s.id, lines.filter((_, j) => j !== i))}>×</button>
+        </div>
+      ))}
+      <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+        <button type="button" className="btn-secondary" style={smallBtn} onClick={() => addExtraLine(s)}>+ Add charge</button>
+        {dirty && (
+          <>
+            <button type="button" className="btn-primary" style={smallBtn} disabled={busy} onClick={() => saveExtraCharges(s)}>
+              {busy ? 'Saving...' : 'Save Charges'}
+            </button>
+            <button type="button" className="btn-secondary" style={smallBtn} onClick={() => discardExtraLines(s.id)}>Cancel</button>
+          </>
+        )}
+        {!dirty && (s.extra_charges || []).length > 0 && (
+          <button type="button" className="btn-secondary" style={smallBtn} disabled={busy} onClick={() => resendConfirmation(s)}>
+            {busy ? 'Sending...' : 'Resend Confirmation'}
+          </button>
+        )}
+      </div>
+      {extrasStatus[s.id] && <div className="stay-meta" style={{ marginTop: 4 }}>{extrasStatus[s.id]}</div>}
+    </div>
+  );
 }
 
 export function RequestCard({ stay: s }) {
@@ -209,6 +254,7 @@ export function RequestCard({ stay: s }) {
               <div className="stay-meta">
                 Estimated cost: {s.estimated_cost != null ? `$${formatMoney(s.estimated_cost)}` : '—'}
               </div>
+              <ExtraChargesBox stay={s} />
               {s.perDog.map((pd, i) => (
                 <div key={i}>
                   {pd.breed && (
@@ -361,7 +407,7 @@ export function StayCard({ stay: s, summary }) {
                   </div>
                   {s.stay_type === 'daycare'
                     ? <DaycareBreakdown stay={s} />
-                    : <CostBreakdown breakdown={breakdown} multiDogDiscount={settings.multiDogDiscount} />}
+                    : <CostBreakdown breakdown={breakdown} multiDogDiscount={settings.multiDogDiscount} extraCharges={s.extra_charges} />}
                 </>
               )}
               {s.perDog.map((pd, i) => (

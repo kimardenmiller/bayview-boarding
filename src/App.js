@@ -623,6 +623,7 @@ export default function App() {
           // the default here - admin sign-in loads the real one.
           statement: data.smsStatement ?? DEFAULT_SMS_TEMPLATES.statement,
           daycareBilling: data.smsDaycareBilling ?? DEFAULT_SMS_TEMPLATES.daycareBilling,
+          extraCharges: data.smsExtraCharges ?? DEFAULT_SMS_TEMPLATES.extraCharges,
         });
       }
       if (data.smsFooter) setSmsFooter(data.smsFooter);

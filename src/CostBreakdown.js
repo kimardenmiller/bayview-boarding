@@ -1,4 +1,4 @@
-import { formatDays, formatMoney } from './calc';
+import { extraChargeLine, extraChargesTotal, formatDays, formatMoney } from './calc';
 
 // The on-screen line-item math behind a cost total - shared by both
 // lazy-loaded chunks (BookingFlow.js's StepDates, and AdminPanel.js's
@@ -7,7 +7,9 @@ import { formatDays, formatMoney } from './calc';
 // so neither chunk has to import the other just for this. See
 // formatCostBreakdownText in calc.js for the plain-text SMS equivalent -
 // kept in sync by hand.
-export default function CostBreakdown({ breakdown, multiDogDiscount }) {
+// `extraCharges` (Dec 23, 2026): a request's typed-in extra lines, listed
+// after the boarding math and included in the total.
+export default function CostBreakdown({ breakdown, multiDogDiscount, extraCharges = [] }) {
   if (!breakdown) return null;
   const days = formatDays(breakdown.nights);
   const additionalDogs = breakdown.dogs - 1;
@@ -26,7 +28,10 @@ export default function CostBreakdown({ breakdown, multiDogDiscount }) {
           + Holiday upcharge: {formatDays(breakdown.holidayNights)} day{breakdown.holidayNights !== 1 ? 's' : ''} × {breakdown.holidayUpcharge * 100}% = ${formatMoney(breakdown.holidayExtra)}
         </>
       )}
-      <br />= ${formatMoney(breakdown.total)}
+      {(extraCharges || []).map((l, i) => (
+        <span key={i}><br />{extraChargeLine(l)}</span>
+      ))}
+      <br />= ${formatMoney(breakdown.total + extraChargesTotal(extraCharges))}
     </div>
   );
 }

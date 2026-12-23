@@ -7,7 +7,7 @@ Deno.env.set('TWILIO_PHONE', '+14155550100');
 Deno.env.set('SUPABASE_URL', 'https://example.supabase.co');
 Deno.env.set('SUPABASE_SERVICE_ROLE_KEY', 'test-service-role-key');
 
-const { handleRequest, fillTemplate, formatDollars, formatTime12h, dogVerb } = await import('./index.ts');
+const { handleRequest, fillTemplate, formatDollars, formatTime12h, dogVerb, formatExtraCharges } = await import('./index.ts');
 
 const DEFAULT_SETTINGS_ROW = {
   sms_footer: "Reply STOP to opt out. Replies to this number aren't monitored. For questions, please group-text Kim {primaryManagerPhone} & Estee {secondaryManagerPhone}.",
@@ -619,6 +619,51 @@ Deno.test('returns 500 with the Twilio error body if the send fails', async () =
   try {
     const res = await handleRequest(sendRequest({ owner_name: 'Kim', owner_phone: '4155550199', dog_name: 'Rex', message_template: 'Hi.' }));
     assertEquals(res.status, 500);
+  } finally {
+    stub.restore();
+  }
+});
+
+Deno.test('formatExtraCharges: one line per charge, cents kept only when there are some (Dec 23, 2026)', () => {
+  assertEquals(formatExtraCharges([
+    { description: 'Refrigerated food', perDay: 10, days: 4 },
+    { description: ' Supplements ', perDay: 2.5, days: 1 },
+    { description: '  ', perDay: 5, days: 1 },
+  ]), 'Refrigerated food: $10/day × 4 days = $40\nSupplements: $2.50/day × 1 day = $2.50');
+  assertEquals(formatExtraCharges(undefined), '');
+  assertEquals(formatExtraCharges([]), '');
+});
+
+Deno.test('a template gets {extraCharges} and {extraChargesNote}; the note is empty with no charges', async () => {
+  const stub = stubEnvironment();
+  try {
+    const template = 'Estimated cost: ${estimatedCost}.{extraChargesNote} Lines:\n{extraCharges}';
+    await handleRequest(sendRequest({
+      owner_name: 'Kim Miller', owner_phone: '4155550199', dog_name: 'Rex', estimated_cost: 460,
+      message_template: template, extra_charges: [{ description: 'Refrigerated food', perDay: 10, days: 4 }],
+    }));
+    assertEquals(stub.calls[0].body.split('\n\n')[0],
+      'Estimated cost: $460.\nIncludes extra charges:\nRefrigerated food: $10/day × 4 days = $40\n Lines:\nRefrigerated food: $10/day × 4 days = $40');
+    await handleRequest(sendRequest({
+      owner_name: 'Kim Miller', owner_phone: '4155550199', dog_name: 'Rex', estimated_cost: 420, message_template: 'Estimated cost: ${estimatedCost}.{extraChargesNote} Done',
+    }));
+    assertEquals(stub.calls[3].body.split('\n\n')[0], 'Estimated cost: $420. Done');
+  } finally {
+    stub.restore();
+  }
+});
+
+Deno.test('with no message_template, type extra_charges: lists the charges and the updated total, asks for a group-text reply', async () => {
+  const stub = stubEnvironment();
+  try {
+    await handleRequest(sendRequest({
+      type: 'extra_charges', owner_name: 'Kim Miller', owner_phone: '4155550199', dog_name: 'Rex',
+      check_in: '2026-12-24', check_out: '2026-12-28', estimated_cost: 460,
+      extra_charges: [{ description: 'Refrigerated food', perDay: 10, days: 4 }],
+    }));
+    const body = stub.calls[0].body;
+    assertEquals(body.includes('Refrigerated food: $10/day × 4 days = $40\nUpdated estimated total: $460.'), true);
+    assertEquals(body.includes('Please reply in our group text with Kim & Estee to confirm.'), true);
   } finally {
     stub.restore();
   }

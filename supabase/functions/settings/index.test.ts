@@ -31,6 +31,7 @@ const DEFAULT_ROW = {
   secondary_manager_phone: '4155550102',
   default_broadcast_message: 'Please have a look at our staging site and tell us what you think!',
   sms_statement: 'Hi {firstName}! Statement:\n{billingBreakdown}\nTotal: ${finalCost}',
+  sms_extra_charges: 'Hi {firstName}! Extras:\n{extraCharges}',
   daycare_rate: 55,
   sms_daycare_billing: 'Hi {firstName}! Daycare {dropDate}: ${finalCost}',
 };
@@ -663,6 +664,21 @@ Deno.test('updates the daycare rate and Daycare Billing template, rejecting a no
       assert((await bad.json()).error.includes('daycareRate must be a positive number'));
     }
     const blank = await handleRequest(postRequest({ password: ADMIN_PASSWORD, updates: { smsDaycareBilling: ' ' } }));
+    assertEquals(blank.status, 400);
+  } finally {
+    stub.restore();
+  }
+});
+
+Deno.test('the Extra Charges template (Dec 23, 2026) is admin-only, saved trimmed, never blank', async () => {
+  const stub = stubSupabase();
+  try {
+    assertEquals((await (await handleRequest(postRequest({}))).json()).smsExtraCharges, undefined);
+    assertEquals((await (await handleRequest(postRequest({ password: ADMIN_PASSWORD }))).json()).smsExtraCharges, 'Hi {firstName}! Extras:\n{extraCharges}');
+    const res = await handleRequest(postRequest({ password: ADMIN_PASSWORD, updates: { smsExtraCharges: '  New {extraCharges}  ' } }));
+    assertEquals(res.status, 200);
+    assertEquals(stub.db.settings.sms_extra_charges, 'New {extraCharges}');
+    const blank = await handleRequest(postRequest({ password: ADMIN_PASSWORD, updates: { smsExtraCharges: ' ' } }));
     assertEquals(blank.status, 400);
   } finally {
     stub.restore();

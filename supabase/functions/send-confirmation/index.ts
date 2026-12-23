@@ -75,6 +75,25 @@ export function formatDollars(amount: unknown): string {
   return Math.round(n).toLocaleString("en-US");
 }
 
+// A stay's extra charge lines (Dec 23, 2026): [{description, perDay,
+// days}] -> "Refrigerated food: $10/day × 4 days = $40", one per line. Per-
+// day amounts keep their cents ($2.50) - only whole-dollar ones drop them.
+export function formatExtraCharges(lines: unknown): string {
+  if (!Array.isArray(lines)) return "";
+  const money = (n: number) =>
+    Number.isInteger(n) ? n.toLocaleString("en-US") : n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  return lines
+    // deno-lint-ignore no-explicit-any
+    .filter((l: any) => l && String(l.description ?? "").trim())
+    // deno-lint-ignore no-explicit-any
+    .map((l: any) => {
+      const perDay = Number(l.perDay) || 0;
+      const days = Number(l.days) || 0;
+      return `${String(l.description).trim()}: $${money(perDay)}/day × ${days} day${days !== 1 ? "s" : ""} = $${money(Math.round(perDay * days * 100) / 100)}`;
+    })
+    .join("\n");
+}
+
 // "09:00" / "09:00:00" -> "9:00 AM", "17:00" -> "5:00 PM" (Oct 14, 2026,
 // on request - every drop-off/pickup time in a text was raw 24-hour,
 // read oddly for a text message). No leading zero on the hour, matching
@@ -175,7 +194,9 @@ export async function handleRequest(req: Request): Promise<Response> {
       type, owner_name, owner_phone, dog_name, check_in, check_out,
       drop_time, pickup_time, estimated_cost, final_cost,
       message_template, packing_list, billing_breakdown, denial_reason, cancellation_fee,
+      extra_charges,
     } = JSON.parse(text);
+    const extraChargesText = formatExtraCharges(extra_charges);
 
     const firstName = owner_name?.split(" ")[0] || "there";
     const dropDate = check_in ? new Date(check_in + "T12:00:00").toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric" }) : "";
@@ -204,6 +225,11 @@ export async function handleRequest(req: Request): Promise<Response> {
       denialReason: denial_reason ? ` Reason: ${denial_reason}.` : "",
       // Same idea for a client cancelling from My Stays (Oct 29, 2026):
       // disappears cleanly for a free cancellation.
+      // A request's extra charges (Dec 23, 2026): {extraCharges} is the
+      // lines alone; {extraChargesNote} is the Booking Confirmation's own
+      // sentence, "" when there are none.
+      extraCharges: extraChargesText,
+      extraChargesNote: extraChargesText ? `\nIncludes extra charges:\n${extraChargesText}\n` : "",
       cancellationFeeNote: Number(cancellation_fee) > 0
         ? ` Per our cancellation policy, a cancellation fee of $${formatDollars(cancellation_fee)} applies - we'll text you the details.`
         : "",
@@ -238,7 +264,7 @@ export async function handleRequest(req: Request): Promise<Response> {
       // Sept 21, 2026: a submission is a request now, not an instant
       // booking - this goes out immediately at submission; the real
       // confirmation (below) now waits until admin approves it instead.
-      message = `Hi ${firstName}! We've received your booking request for ${dog_name} - ${dropDate} to ${pickDate}. We'll review it and confirm within 24 hours. Estimated cost: $${formatDollars(estimated_cost)}. — Kim & Estee`;
+      message = `Hi ${firstName}! We've received your booking request for ${dog_name} - ${dropDate} to ${pickDate}. We'll review it and confirm within 24 hours. Estimated cost: $${formatDollars(estimated_cost)}.${templateVars.extraChargesNote} — Kim & Estee`;
     } else if (type === "denied") {
       const reasonSuffix = denial_reason ? ` Reason: ${denial_reason}.` : "";
       message = `Hi ${firstName}! Unfortunately we're unable to accept your booking request for ${dog_name} (${dropDate} - ${pickDate}).${reasonSuffix} Please feel free to reach out with any questions. — Kim & Estee`;
@@ -258,6 +284,10 @@ export async function handleRequest(req: Request): Promise<Response> {
       // An admin-booked daycare day (Dec 9, 2026) - fallback only, same
       // wording as the Daycare Billing template's default.
       message = `Hi ${firstName}! Thank you for bringing ${dog_name} to daycare at Bayview Boarding on ${dropDate}. Here's your billing detail:\n${billing_breakdown || ""}\nTotal: $${formatDollars(final_cost)}\n${PAYMENT_LINE}\n— Kim & Estee`;
+    } else if (type === "extra_charges") {
+      // The request card's Resend Confirmation (Dec 23, 2026) - fallback
+      // only, same wording as the Extra Charges template's default.
+      message = `Hi ${firstName}! Before we confirm ${dog_name}'s stay (${dropDate} to ${pickDate}), here are the extra charges for the feeding you described:\n${extraChargesText}\nUpdated estimated total: $${formatDollars(estimated_cost)}.\nPlease reply in our group text with Kim & Estee to confirm. — Kim & Estee`;
     } else if (type === "cancellation_fee") {
       // Admin billing that cancellation's fee (Oct 29, 2026) - its own
       // text, since the regular billing one thanks them for a visit.
@@ -265,7 +295,7 @@ export async function handleRequest(req: Request): Promise<Response> {
       message = `Hi ${firstName}! Here's the cancellation fee for ${dog_name}'s stay (${dropDate} - ${pickDate}), per our cancellation policy:${breakdownBlock}\nTotal: $${formatDollars(final_cost)}\n\n— Kim & Estee`;
     } else {
       // Default: confirmation
-      message = `Hi ${firstName}! ${dog_name}'s stay at Bayview Boarding is confirmed. Drop-off: ${dropDate} at ${dropTimeStr}. Pick-up: ${pickDate} at ${pickTimeStr}. Estimated cost: $${formatDollars(estimated_cost)}. — Kim & Estee`;
+      message = `Hi ${firstName}! ${dog_name}'s stay at Bayview Boarding is confirmed. Drop-off: ${dropDate} at ${dropTimeStr}. Pick-up: ${pickDate} at ${pickTimeStr}. Estimated cost: $${formatDollars(estimated_cost)}.${templateVars.extraChargesNote} — Kim & Estee`;
     }
 
     // The shared "Text Message Footer" (Sept 18, 2026) - one admin-edited

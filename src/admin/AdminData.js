@@ -1,6 +1,7 @@
 import { createContext, useContext, useMemo, useState } from 'react';
 import {
   buildStatement, calcCostBreakdown, calcDaycareCost, formatCostBreakdownText, formatDaycareBreakdownText,
+  extraChargesTotal, stayNights,
   formatMoney, policyCancellationFee,
 } from '../calc';
 import { makeAdminApi } from './api';
@@ -140,6 +141,7 @@ export function smsTemplatesFrom(data, current) {
     cancellationFee: data.smsCancellationFee ?? current.cancellationFee,
     statement: data.smsStatement ?? current.statement,
     daycareBilling: data.smsDaycareBilling ?? current.daycareBilling,
+    extraCharges: data.smsExtraCharges ?? current.extraCharges,
   };
 }
 
@@ -233,6 +235,11 @@ function useStayActions({ api, applyDogs, settings, adminSettings }) {
   const [expandedStayId, setExpandedStayId] = useState(null);
   const [editingStayId, setEditingStayId] = useState(null);
   const [expandedWaiver, setExpandedWaiver] = useState(null);
+  // A request's extra charge lines being edited (Dec 23, 2026), keyed by
+  // stay id; only saved by Save Charges.
+  const [extraDrafts, setExtraDrafts] = useState({});
+  const [savingExtrasId, setSavingExtrasId] = useState(null);
+  const [extrasStatus, setExtrasStatus] = useState({});
 
   const setStatus = (setter, id, msg) => setter(prev => ({ ...prev, [id]: msg }));
 
@@ -284,9 +291,71 @@ function useStayActions({ api, applyDogs, settings, adminSettings }) {
     return calcDaycareCost(stay.day_rate ?? stay.estimated_cost, numberOfDogs, multiDogDiscount);
   }
 
+  // Saved extra charges stay in the total - they were agreed at the
+  // amounts entered, so recalculating never drops or reprices them.
   function recalculateBilling(stay) {
     const breakdown = stay.stay_type === 'daycare' ? daycareCostFor(stay) : costBreakdownFor(stay);
-    updateBillingField(stay.id, 'finalCost', breakdown ? breakdown.total.toFixed(2) : '');
+    const extras = stay.stay_type === 'daycare' ? 0 : extraChargesTotal(stay.extra_charges);
+    updateBillingField(stay.id, 'finalCost', breakdown ? (breakdown.total + extras).toFixed(2) : '');
+  }
+
+  // ── Extra charges on a request (Dec 23, 2026) ──
+  function extraLinesFor(stay) {
+    return extraDrafts[stay.id] ?? (stay.extra_charges || []).map(l => ({
+      description: l.description, perDay: String(l.perDay), days: String(l.days),
+    }));
+  }
+  const extrasDirty = stay => extraDrafts[stay.id] !== undefined;
+  function setExtraLines(stayId, lines) {
+    setExtraDrafts(prev => ({ ...prev, [stayId]: lines }));
+    setStatus(setExtrasStatus, stayId, null);
+  }
+  function addExtraLine(stay) {
+    setExtraLines(stay.id, [...extraLinesFor(stay), { description: '', perDay: '', days: String(stayNights(stay.check_in, stay.check_out)) }]);
+  }
+  function discardExtraLines(stayId) {
+    setExtraDrafts(prev => {
+      const { [stayId]: _discarded, ...rest } = prev;
+      return rest;
+    });
+    setStatus(setExtrasStatus, stayId, null);
+  }
+
+  async function saveExtraCharges(stay) {
+    const lines = extraLinesFor(stay).map(l => ({ description: l.description.trim(), perDay: Number(l.perDay), days: Number(l.days) }));
+    const bad = lines.some(l => !l.description || l.perDay === '' || !Number.isFinite(l.perDay) || l.perDay < 0 || !Number.isInteger(l.days) || l.days < 1);
+    if (bad || extraLinesFor(stay).some(l => String(l.perDay).trim() === '')) {
+      setStatus(setExtrasStatus, stay.id, 'Each line needs a description, an amount per day and a whole number of days.');
+      return;
+    }
+    setSavingExtrasId(stay.id);
+    const { data, error } = await api.admin('setExtraCharges', { stayId: stay.id, extraCharges: lines });
+    setSavingExtrasId(null);
+    if (error) {
+      setStatus(setExtrasStatus, stay.id, 'Failed to save. Please try again.');
+      return;
+    }
+    discardExtraLines(stay.id);
+    applyDogs(data);
+    setStatus(setExtrasStatus, stay.id, 'Saved. The estimated total now includes them.');
+  }
+
+  // Resend Confirmation: texts the extra charges and the updated total,
+  // asking the owner to reply in the group text. Nothing is saved - the
+  // request stays pending until Kim or Estee approves it.
+  async function resendConfirmation(stay) {
+    setSavingExtrasId(stay.id);
+    setStatus(setExtrasStatus, stay.id, null);
+    const sms = await api.text({
+      type: 'extra_charges', owner_name: stay.ownerName, owner_phone: stay.ownerPhone,
+      dog_name: stay.dogNames.join(' & '), check_in: stay.check_in, check_out: stay.check_out,
+      estimated_cost: stay.estimated_cost, extra_charges: stay.extra_charges,
+      message_template: adminSettings?.smsExtraCharges ?? smsTemplates.extraCharges,
+    });
+    setSavingExtrasId(null);
+    setStatus(setExtrasStatus, stay.id, sms.error
+      ? 'Failed to send. Please try again.'
+      : "Sent. It stays pending until they confirm in the group text and you approve it.");
   }
 
   // Send Billing Text: text first, then billStay saves any corrections
@@ -311,7 +380,7 @@ function useStayActions({ api, applyDogs, settings, adminSettings }) {
     } : {
       type: 'billing', owner_name: stay.ownerName, owner_phone: stay.ownerPhone,
       dog_name: stay.dogNames.join(' & '), final_cost: finalCost, message_template: smsTemplates.billing,
-      billing_breakdown: formatCostBreakdownText(costBreakdownFor(stay), multiDogDiscount),
+      billing_breakdown: formatCostBreakdownText(costBreakdownFor(stay), multiDogDiscount, stay.extra_charges),
     });
     if (sms.error) {
       setSendingBillId(null);
@@ -435,6 +504,7 @@ function useStayActions({ api, applyDogs, settings, adminSettings }) {
       type: 'confirmation', owner_name: stay.ownerName, owner_phone: stay.ownerPhone,
       dog_name: stay.dogNames.join(' & '), check_in: stay.check_in, check_out: stay.check_out,
       drop_time: stay.drop_time, pickup_time: stay.pickup_time, estimated_cost: stay.estimated_cost,
+      extra_charges: stay.extra_charges || [],
       message_template: smsTemplates.confirmation,
     });
     if (sms.error) {
@@ -504,5 +574,7 @@ function useStayActions({ api, applyDogs, settings, adminSettings }) {
     billingFieldFor, updateBillingField, cancelStayEdits, costBreakdownFor, daycareCostFor, recalculateBilling,
     sendBill, sendCancellationFee, waiveCancellationFee, openCancelBox, cancelStayAsAdmin,
     saveStayEdits, approveRequest, denyRequest, markPaid,
+    extraLinesFor, extrasDirty, setExtraLines, addExtraLine, discardExtraLines, saveExtraCharges, resendConfirmation,
+    savingExtrasId, extrasStatus,
   };
 }

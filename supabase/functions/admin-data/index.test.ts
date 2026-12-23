@@ -9,7 +9,7 @@ Deno.env.set('GOOGLE_CALENDAR_CLIENT_SECRET', 'test-google-client-secret');
 Deno.env.set('GOOGLE_CALENDAR_REFRESH_TOKEN', 'test-google-refresh-token');
 Deno.env.set('GOOGLE_CALENDAR_ID', 'test-calendar-id@group.calendar.google.com');
 
-const { handleRequest } = await import('./index.ts');
+const { handleRequest, cleanExtraCharges } = await import('./index.ts');
 
 // Fixture shaped like PostgREST's actual embed response for
 // dogs -> owner:owners(...) and dogs -> stay_dogs(..., stay:stays(...)) -
@@ -1316,5 +1316,39 @@ Deno.test('editStay on a daycare day keeps check-out on the check-in date and up
     assertEquals((events[0].body as { summary: string }).summary, 'Rex — Daycare');
   } finally {
     stub.restore();
+  }
+});
+
+Deno.test('setExtraCharges saves the lines on a pending request and swaps them into the estimated cost (Dec 23, 2026)', async () => {
+  const stay = { id: 'stay-x', approval_status: 'pending', estimated_cost: 460, extra_charges: [{ description: 'Old', perDay: 10, days: 4 }] };
+  const stub = stubSupabase({ staysById: { 'stay-x': stay } });
+  try {
+    const res = await handleRequest(postRequest({
+      password: ADMIN_PASSWORD, action: 'setExtraCharges', stayId: 'stay-x',
+      extraCharges: [{ description: ' Refrigerated food ', perDay: '10', days: 4 }, { description: 'Supplements', perDay: 2.5, days: 2 }],
+    }));
+    assertEquals(res.status, 200);
+    assertEquals(stay.extra_charges, [{ description: 'Refrigerated food', perDay: 10, days: 4 }, { description: 'Supplements', perDay: 2.5, days: 2 }]);
+    assertEquals(stay.estimated_cost, 465); // 460 - 40 old + 45 new
+    // Clearing them takes the estimate back to boarding alone.
+    await handleRequest(postRequest({ password: ADMIN_PASSWORD, action: 'setExtraCharges', stayId: 'stay-x', extraCharges: [] }));
+    assertEquals(stay.estimated_cost, 420);
+  } finally {
+    stub.restore();
+  }
+});
+
+Deno.test('setExtraCharges refuses bad lines and a request that is no longer pending', async () => {
+  const stay = { id: 'stay-y', approval_status: 'approved', estimated_cost: 420, extra_charges: [] };
+  const stub = stubSupabase({ staysById: { 'stay-y': stay } });
+  try {
+    const ok = [{ description: 'Food', perDay: 10, days: 1 }];
+    assertEquals((await handleRequest(postRequest({ password: ADMIN_PASSWORD, action: 'setExtraCharges', stayId: 'stay-y', extraCharges: ok }))).status, 409);
+    assertEquals(stay.estimated_cost, 420);
+  } finally {
+    stub.restore();
+  }
+  for (const bad of [[{ description: '', perDay: 1, days: 1 }], [{ description: 'x', perDay: -1, days: 1 }], [{ description: 'x', perDay: 1, days: 1.5 }], 'food']) {
+    assertEquals(cleanExtraCharges(bad), null, JSON.stringify(bad));
   }
 });

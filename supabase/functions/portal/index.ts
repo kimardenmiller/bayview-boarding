@@ -173,7 +173,7 @@ async function verifyCode(supabase: Supabase, phone: string | null, code: unknow
 }
 
 const STAYS_SELECT =
-  "id, check_in, check_out, drop_time, pickup_time, estimated_cost, number_of_dogs, approval_status, denial_reason, billed_at, paid_at, submitted_at, waiver_snapshot, notes, replaces_stay_id, cancelled_at, cancellation_fee, cancellation_fee_waived_at, stay_dogs(name, dog_id)";
+  "id, check_in, check_out, drop_time, pickup_time, estimated_cost, number_of_dogs, approval_status, denial_reason, billed_at, paid_at, submitted_at, waiver_snapshot, notes, replaces_stay_id, cancelled_at, cancellation_fee, cancellation_fee_waived_at, extra_charges, stay_dogs(name, dog_id)";
 
 const DOGS_SELECT =
   "id, name, breed, dob, spay_neuter, aggression_history, aggression_detail, health_concerns, health_detail, behaviors, recall, recall_detail, eats_extras, feeding_detail, photo_paths";

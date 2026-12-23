@@ -24,6 +24,9 @@
 .meet-greet .field { margin-bottom: 8px; }
 .dog-answer-flagged { color: #DB9A6C; font-weight: 700; }
 .meet-greet-times { color: #A8C4A2; }
+.extra-charges { margin: 8px 0; padding: 10px 12px; background: #342A19; border-radius: 6px; }
+.extra-charge-row { display: grid; grid-template-columns: 1fr 80px 64px auto; gap: 6px; margin-bottom: 6px; }
+.extra-charge-row input { padding: 6px 8px; border: 1.5px solid #3D3F42; border-radius: 6px; font-size: 0.82rem; background: #1C1E1F; color: #C3BFBB; min-width: 0; }
 .field-note { font-size: 0.75rem; color: #DB9A6C; margin-bottom: 6px; }
 .dog-section-heading { font-size: 0.95rem; font-weight: 600; color: #A3B5C5; margin: 6px 0 12px; padding-top: 10px; border-top: 1px solid #4F422B; }
 .step-intro { font-size: 0.85rem; color: #938A7E; line-height: 1.5; margin-top: -8px; margin-bottom: 20px; }

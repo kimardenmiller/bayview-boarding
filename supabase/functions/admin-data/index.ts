@@ -78,7 +78,32 @@ function shapeDog(d: RawDog) {
 }
 
 const DOGS_SELECT =
-  "id, name, breed, dob, spay_neuter, aggression_history, aggression_detail, health_concerns, health_detail, behaviors, recall, recall_detail, eats_extras, feeding_detail, owner:owners(id, name, phone, email, vet_name, daycare_enabled, daycare_rate), stay_dogs(name, breed, dob, spay_neuter, aggression_history, aggression_detail, health_concerns, health_detail, behaviors, recall, recall_detail, eats_extras, feeding_detail, photo_paths, stay:stays(id, check_in, check_out, drop_time, pickup_time, notes, estimated_cost, number_of_dogs, submitted_at, waiver_snapshot, billed_at, paid_at, approval_status, approved_at, denied_at, denial_reason, replaces_stay_id, cancelled_at, cancelled_by, cancellation_fee, cancellation_fee_waived_at, statement_id, stay_type, day_rate, waiver_stay_id, meet_greet_options))";
+  "id, name, breed, dob, spay_neuter, aggression_history, aggression_detail, health_concerns, health_detail, behaviors, recall, recall_detail, eats_extras, feeding_detail, owner:owners(id, name, phone, email, vet_name, daycare_enabled, daycare_rate), stay_dogs(name, breed, dob, spay_neuter, aggression_history, aggression_detail, health_concerns, health_detail, behaviors, recall, recall_detail, eats_extras, feeding_detail, photo_paths, stay:stays(id, check_in, check_out, drop_time, pickup_time, notes, estimated_cost, number_of_dogs, submitted_at, waiver_snapshot, billed_at, paid_at, approval_status, approved_at, denied_at, denial_reason, replaces_stay_id, cancelled_at, cancelled_by, cancellation_fee, cancellation_fee_waived_at, statement_id, stay_type, day_rate, waiver_stay_id, meet_greet_options, extra_charges))";
+
+// A request's extra charge lines (Dec 23, 2026), checked and tidied: at
+// most 10, each a description, an amount per day (cents kept) and a whole
+// number of days. null if anything is off.
+export interface ExtraCharge { description: string; perDay: number; days: number }
+export function cleanExtraCharges(lines: unknown): ExtraCharge[] | null {
+  if (lines == null) return [];
+  if (!Array.isArray(lines) || lines.length > 10) return null;
+  const out: ExtraCharge[] = [];
+  for (const l of lines) {
+    // deno-lint-ignore no-explicit-any
+    const line = (l ?? {}) as any;
+    const description = String(line.description ?? "").trim();
+    const perDay = Number(line.perDay);
+    const days = Number(line.days);
+    if (!description || description.length > 120) return null;
+    if (!Number.isFinite(perDay) || perDay < 0 || perDay > 1000) return null;
+    if (!Number.isInteger(days) || days < 1 || days > 365) return null;
+    out.push({ description, perDay: Math.round(perDay * 100) / 100, days });
+  }
+  return out;
+}
+export function extraChargesTotal(lines: ExtraCharge[]): number {
+  return Math.round(lines.reduce((sum, l) => sum + l.perDay * l.days, 0) * 100) / 100;
+}
 
 const DOG_PHOTOS_BUCKET = "dog-photos";
 // A dog photo's Storage bucket is private (see the Sept 21, 2026
@@ -824,6 +849,29 @@ export async function handleRequest(req: Request): Promise<Response> {
       }
       if (Object.keys(patch).length === 0) return json({ error: "Nothing to update" }, 400);
       const { error: updateErr } = await supabase.from("owners").update(patch).eq("id", ownerId);
+      if (updateErr) throw updateErr;
+    } else if (action === "setExtraCharges") {
+      // A booking request's extra charge lines (Dec 23, 2026), typed in by
+      // admin after reading the feeding answer. Saved at the amounts
+      // entered; estimated_cost swaps the old lines' total for the new
+      // one, so it always includes them and they carry into billing.
+      if (!stayId) return json({ error: "stayId is required" }, 400);
+      const lines = cleanExtraCharges((body as { extraCharges?: unknown }).extraCharges);
+      if (!lines) {
+        return json({ error: "Each charge needs a description, an amount per day (0 or more) and a whole number of days." }, 400);
+      }
+      const { data: current, error: currentErr } = await supabase
+        .from("stays").select("approval_status, estimated_cost, extra_charges").eq("id", stayId).single();
+      if (currentErr) throw currentErr;
+      const cur = current as { approval_status: string; estimated_cost: number | null; extra_charges: unknown };
+      if (cur.approval_status !== "pending") {
+        return json({ error: "Extra charges can only be added to a request that's still pending." }, 409);
+      }
+      const base = Number(cur.estimated_cost ?? 0) - extraChargesTotal(cleanExtraCharges(cur.extra_charges) ?? []);
+      const { error: updateErr } = await supabase.from("stays").update({
+        extra_charges: lines,
+        estimated_cost: Math.round((base + extraChargesTotal(lines)) * 100) / 100,
+      }).eq("id", stayId);
       if (updateErr) throw updateErr;
     } else if (action === "bookDaycare") {
       const result = await bookDaycare(body as Record<string, unknown>);

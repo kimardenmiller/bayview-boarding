@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { supabase } from './supabase';
 import Field from './Field';
-import { formatDate, formatMoney, formatTime12h, groupPortalStays, todayISO, formatCancellationPolicy, vetDropdownOptions, portalDogToFormDog, dogProfileErrors, bookingFormFromPortal } from './calc';
+import { formatDate, formatMoney, formatTime12h, groupPortalStays, todayISO, formatCancellationPolicy, vetDropdownOptions, portalDogToFormDog, dogProfileErrors, bookingFormFromPortal, extraChargeLine } from './calc';
 import DogProfileFields from './DogProfileFields';
 
 // "My Stays" client portal (Oct 29, 2026, on request - see FIXES.txt
@@ -97,6 +97,11 @@ function StayCard({ s, onCancel, onChangeDates, onRebook, changeOf, pendingChang
       )}
       {changeOf && s.approval_status === 'pending' && (
         <div className="portal-stay-note">Date change for your {stayDates(changeOf)} stay, which stays booked until we confirm this.</div>
+      )}
+      {s.approval_status !== 'cancelled' && Array.isArray(s.extra_charges) && s.extra_charges.length > 0 && (
+        <div className="portal-stay-note">
+          Includes extra charges:{s.extra_charges.map((l, i) => <div key={i}>{extraChargeLine(l)}</div>)}
+        </div>
       )}
       {pendingChange && (
         <div className="portal-stay-note">Date change requested ({formatDate(pendingChange.check_in)} → {formatDate(pendingChange.check_out)}) - waiting for us to confirm.</div>

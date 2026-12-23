@@ -73,7 +73,7 @@ export const SETTINGS = {
   // columns, admin-only readable (see settings/index.ts) - never in this
   // file, which ships in the public client JS bundle.
 
-  SMS_CONFIRMATION: `Hi {firstName}! {dogName}'s stay at Bayview Boarding is confirmed. Drop-off: {dropDate} at {dropTime}. Pick-up: {pickDate} at {pickTime}. Estimated cost: ${'{estimatedCost}'}. — Kim & Estee`,
+  SMS_CONFIRMATION: `Hi {firstName}! {dogName}'s stay at Bayview Boarding is confirmed. Drop-off: {dropDate} at {dropTime}. Pick-up: {pickDate} at {pickTime}. Estimated cost: ${'{estimatedCost}'}.{extraChargesNote} — Kim & Estee`,
 
   SMS_REMINDER: `Hi {firstName}! Just a reminder that {dogName}'s stay at Bayview Boarding starts tomorrow at {dropTime}. Here's what to bring:\n{packingList}\nSee you then! — Kim & Estee`,
 
@@ -114,6 +114,9 @@ export const SETTINGS = {
   // One text for all of an owner's unbilled stays (Dec 9, 2026), sent
   // from the client's page in Admin > Clients. The payment line is the
   // Billing template's own. Same default as the migration.
+  // A request's extra charges (Dec 23, 2026) - the request card's Resend
+  // Confirmation. Admin-only, like the Statement.
+  SMS_EXTRA_CHARGES: `Hi {firstName}! Before we confirm {dogName}'s stay ({dropDate} to {pickDate}), here are the extra charges for the feeding you described:\n{extraCharges}\nUpdated estimated total: \${estimatedCost}.\nPlease reply in our group text with Kim & Estee to confirm. — Kim & Estee`,
   SMS_STATEMENT: `Hi {firstName}! Thank you for visiting Bayview Boarding. Here is your statement for all stays not yet billed:\n{billingBreakdown}\nTotal: \${finalCost}\nYou can make payment on Venmo @Kim-Miller or Zelle @(650) 302-0731. Please leave us a review: https://g.page/r/CX9YK-LEWX_nEAI/review\n— Kim & Estee`,
 
   // Billing text for an admin-booked daycare day (Dec 9, 2026). Same

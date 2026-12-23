@@ -1,7 +1,7 @@
 import { render, screen, fireEvent, waitFor, within, act } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import App from './App';
-import { formatDate, calcAge, calcCost, calcCostBreakdown, formatCostBreakdownText, isHolidayNight, getHolidayWindows, todayISO, formatMoney, isoFromLocalDate, formatTime12h, groupPortalStays, formatCancellationPolicy, policyCancellationFee, buildStatement, formatShortDate, calcDaycareCost, formatDaycareBreakdownText, dogAnswerLines } from './calc';
+import { formatDate, calcAge, calcCost, calcCostBreakdown, formatCostBreakdownText, isHolidayNight, getHolidayWindows, todayISO, formatMoney, isoFromLocalDate, formatTime12h, groupPortalStays, formatCancellationPolicy, policyCancellationFee, buildStatement, formatShortDate, calcDaycareCost, formatDaycareBreakdownText, dogAnswerLines, extraChargeLine, stayNights } from './calc';
 import { supabase } from './supabase';
 import { SETTINGS } from './settings';
 
@@ -2484,6 +2484,51 @@ describe('Admin — logged in — Requests', () => {
     expect(within(card).queryByText(/Meet and greet/)).not.toBeInTheDocument();
   });
 
+  test('admin adds extra charge lines (days default to the nights), saves them, and Resend Confirmation texts them (Dec 23, 2026)', async () => {
+    const pending = { ...REQUESTS_DOGS[0].stays[0], extra_charges: [] };
+    const saved = { ...pending, estimated_cost: 230, extra_charges: [{ description: 'Refrigerated food', perDay: 10, days: 2 }] };
+    let current = pending;
+    const dogsWith = st => [{ ...REQUESTS_DOGS[0], stays: [st] }];
+    mockInvokeDefaults({
+      'admin-data': async (opts) => {
+        if (opts?.body?.action === 'setExtraCharges') current = saved;
+        return { data: { dogs: dogsWith(current), totalStays: 1 }, error: null };
+      },
+    });
+    goToAdminUrl();
+    render(<App />);
+    await userEvent.type(await screen.findByPlaceholderText('Password'), 'correct-password');
+    fireEvent.click(screen.getByText('Sign In'));
+    await screen.findByText('Bayview Boarding — Admin');
+
+    let card = within(document.querySelector('.requests-section')).getByText('Bud — Kim').closest('.stay-card');
+    fireEvent.click(within(card).getByText('View'));
+    fireEvent.click(within(card).getByText('+ Add charge'));
+    expect(within(card).getByLabelText('Extra charge 1 days')).toHaveValue(2); // a 2-night stay
+    fireEvent.change(within(card).getByLabelText('Extra charge 1 description'), { target: { value: 'Refrigerated food' } });
+    fireEvent.click(within(card).getByText('Save Charges'));
+    expect(await within(card).findByText(/Each line needs a description/)).toBeInTheDocument(); // no amount yet
+    fireEvent.change(within(card).getByLabelText('Extra charge 1 per day'), { target: { value: '10' } });
+    fireEvent.click(within(card).getByText('Save Charges'));
+    await within(card).findByText(/Saved\. The estimated total now includes them\./);
+    const saveCall = supabase.functions.invoke.mock.calls.find(([fn, o]) => fn === 'admin-data' && o.body.action === 'setExtraCharges');
+    expect(saveCall[1].body).toEqual(expect.objectContaining({ stayId: 'stay-pending', extraCharges: [{ description: 'Refrigerated food', perDay: 10, days: 2 }] }));
+
+    card = within(document.querySelector('.requests-section')).getByText('Bud — Kim').closest('.stay-card');
+    expect(within(card).getByText('Estimated cost: $230')).toBeInTheDocument();
+    fireEvent.click(within(card).getByText('Resend Confirmation'));
+    await within(card).findByText(/Sent\. It stays pending/);
+    const text = supabase.functions.invoke.mock.calls.find(([fn, o]) => fn === 'send-confirmation' && o.body.type === 'extra_charges')[1].body;
+    expect(text).toEqual(expect.objectContaining({ estimated_cost: 230, extra_charges: saved.extra_charges }));
+    expect(text.message_template).toContain('{extraCharges}');
+
+    // Approving sends the lines with the Booking Confirmation.
+    fireEvent.click(within(card).getByText('Approve'));
+    await waitFor(() => expect(supabase.functions.invoke.mock.calls.some(([fn, o]) => fn === 'send-confirmation' && o.body.type === 'confirmation')).toBe(true));
+    const confirmation = supabase.functions.invoke.mock.calls.find(([fn, o]) => fn === 'send-confirmation' && o.body.type === 'confirmation')[1].body;
+    expect(confirmation.extra_charges).toEqual(saved.extra_charges);
+  });
+
   test('a friendly empty state shows when there are no pending requests', async () => {
     await loginAsAdminWithRequests([]);
     expect(screen.getByText('No pending requests right now.')).toBeInTheDocument();
@@ -4701,6 +4746,23 @@ describe('Admin — Clients and statements', () => {
     await login([]);
     openAdminTab('Messages');
     expect(screen.getByDisplayValue(/Statement:/)).toBeInTheDocument();
+  });
+});
+
+describe('extra charges (Dec 23, 2026)', () => {
+  test('extraChargeLine keeps cents only when there are some', () => {
+    expect(extraChargeLine({ description: 'Refrigerated food', perDay: 10, days: 4 })).toBe('+ Refrigerated food: $10/day × 4 days = $40');
+    expect(extraChargeLine({ description: 'Supplements', perDay: 2.5, days: 1 })).toBe('+ Supplements: $2.50/day × 1 day = $2.50');
+  });
+
+  test('stayNights counts whole nights, at least 1', () => {
+    expect(stayNights('2026-12-24', '2026-12-28')).toBe(4);
+    expect(stayNights('2026-12-24', '2026-12-24')).toBe(1);
+  });
+
+  test('the billing text lists extra charges after the boarding math', () => {
+    const breakdown = calcCostBreakdown('2026-10-01', '2026-10-03', '09:00', '09:00', 100, 1, 0.1, 0.3, 1);
+    expect(formatCostBreakdownText(breakdown, 0.1, [{ description: 'Food', perDay: 5, days: 2 }]).split('\n').pop()).toBe('+ Food: $5/day × 2 days = $10');
   });
 });
 

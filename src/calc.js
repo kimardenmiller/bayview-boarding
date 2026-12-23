@@ -220,7 +220,32 @@ export function calcCost(
 // {finalCost}), which can differ from this calculated total if admin
 // hand-adjusted the amount after Recalculate, and showing two
 // potentially-different totals would be more confusing than showing one.
-export function formatCostBreakdownText(breakdown, multiDogDiscount) {
+// A request's extra charges (Dec 23, 2026): [{description, perDay, days}].
+export function extraChargesTotal(lines) {
+  return Math.round((lines || []).reduce((sum, l) => sum + Number(l.perDay || 0) * Number(l.days || 0), 0) * 100) / 100;
+}
+
+// "+ Refrigerated food: $10/day × 4 days = $40" - one cost-breakdown line,
+// on screen and in the billing text. Cents stay when there are some
+// ($2.50/day), unlike formatMoney's whole dollars.
+export function extraChargeLine(l) {
+  const money = n => (Number.isInteger(n) ? n.toLocaleString('en-US')
+    : n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }));
+  const days = Number(l.days || 0);
+  const perDay = Number(l.perDay || 0);
+  const amount = Math.round(perDay * days * 100) / 100;
+  return `+ ${l.description}: $${money(perDay)}/day × ${days} day${days !== 1 ? 's' : ''} = $${money(amount)}`;
+}
+
+// Whole calendar nights from check-in to check-out, at least 1 - the
+// default number of days for an extra charge.
+export function stayNights(checkIn, checkOut) {
+  if (!checkIn || !checkOut) return 1;
+  const ms = new Date(checkOut + 'T12:00:00') - new Date(checkIn + 'T12:00:00');
+  return Math.max(1, Math.round(ms / 86400000));
+}
+
+export function formatCostBreakdownText(breakdown, multiDogDiscount, extraCharges = []) {
   if (!breakdown) return '';
   const days = formatDays(breakdown.nights);
   const additionalDogs = breakdown.dogs - 1;
@@ -233,6 +258,7 @@ export function formatCostBreakdownText(breakdown, multiDogDiscount) {
   if (breakdown.holidayNights > 0) {
     lines.push(`+ Holiday upcharge: ${formatDays(breakdown.holidayNights)} day${breakdown.holidayNights !== 1 ? 's' : ''} × ${breakdown.holidayUpcharge * 100}% = $${formatMoney(breakdown.holidayExtra)}`);
   }
+  (extraCharges || []).forEach(l => lines.push(extraChargeLine(l)));
   return lines.join('\n');
 }
 
