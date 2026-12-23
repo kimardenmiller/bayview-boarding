@@ -92,6 +92,27 @@ DEFERRED (revisit only if it actually blocks something)
 
 COMPLETED
 ---------
+- Dec 23, 2026 (v1.57.0-v1.61.0): Intake and admin round (on request).
+  (1) Loochu's blank "Aggression noted:" was the owner ticking Yes with
+  no text on a quick second booking, which then overwrote the profile's
+  note (submit-booking now keeps a profile note on a blank answer;
+  Loochu's restored from their first stay). Cards say "Yes, no details
+  given."; the form and My Stays now require a description for a Yes.
+  (2) Dog page: Behaviors group (aggression, other behaviors - required
+  text, "None" if none - recall yes/no + detail), then feeding (extras
+  beyond kibble yes/no + detail), then health. New owners (phone not on
+  file, checked quietly on leaving the owner page; submit-booking
+  re-checks) get 2 optional meet-and-greet date/times on Stay Dates.
+  Stay Dates notes label dropped "feeding schedule". (3) Stay cards
+  show Behaviors/Feeding/Recall (bold when they need attention, "Not
+  answered." on older stays); meet-and-greet times top the request card.
+  (4) Request cards: typed extra charge lines (stays.extra_charges, at
+  the amounts entered; estimated_cost includes them), Save Charges,
+  Resend Confirmation (new admin-only sms_extra_charges template); the
+  Booking Confirmation gets {extraChargesNote}, the billing text and My
+  Stays list the lines. (5) Private owner/dog notes + Do not rebook
+  (owners.admin_notes, dogs.admin_notes/do_not_rebook) on the Clients
+  owner page; a flagged dog's request shows a warning.
 - Dec 14, 2026 (v1.56.0): Admin-booked overnight stays (Suggested by
   Estee Fletter via Submit Idea: "Add a feature so admin can book a
   dog's overnight stay. Ex Loochu overnights"). Clients > owner page >

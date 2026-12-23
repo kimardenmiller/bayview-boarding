@@ -162,6 +162,25 @@ Kim Miller and Estee Fletter at 210 Bayview Drive, San Rafael, CA.
   first here, since there's no stay to text about until it exists - a
   failed text just shows "didn't send"); the 24-hour/2-hour reminders
   come from the cron like any approved stay, and it shows in My Stays.
+- Intake and admin round (Dec 23, 2026 - see FIXES.txt): each dog's
+  page has a Behaviors group (aggression, other behaviors - required
+  text, "None" if none - recall yes/no + detail), then feeding (eats
+  more than kibble yes/no + detail), then health; a Yes on aggression or
+  health needs its description. Saved on dogs AND stay_dogs (behaviors,
+  recall, recall_detail, eats_extras, feeding_detail); a blank answer
+  never erases a note already on the profile. A NEW owner (phone not on
+  file) is asked for 2 meet-and-greet date/times on Stay Dates
+  (stays.meet_greet_options, saved only when submit-booking finds no
+  owner for the phone), shown at the top of the request card. Request
+  cards take typed extra charge lines (stays.extra_charges
+  [{description, perDay, days}], admin-data setExtraCharges, pending
+  only; estimated_cost always includes them) with Save Charges and
+  Resend Confirmation (admin-only settings.sms_extra_charges); the
+  Booking Confirmation's {extraChargesNote} and the billing text list
+  them. Private notes (owners.admin_notes, dogs.admin_notes) and a per-
+  dog Do not rebook flag (dogs.do_not_rebook) live on the Clients owner
+  page - admin-data only, never in My Stays/lookup/texts; a flagged
+  dog's request card shows a warning (still approvable).
 - Admin panel, top to bottom (reordered Sept 17 (2)(4), math/grouping
   Sept 18; "Requests" added above everything else Sept 21, 2026): a
   "Requests" section — every pending stay (a submission admin hasn't
@@ -1010,7 +1029,7 @@ visitor never reads.
 - src/aboutPhotoSrc.js — shared helper resolving an about_photos entry to a real URL, used by App.js's AboutContent and AdminPanel.js's About Photos editor
 - src/settings.js — all configurable values (rates, vets, messages, packing list)
 - src/waiver.js — full waiver text
-- src/App.test.js — 323 passing tests (TDD), Supabase mocked via src/__mocks__/supabase.js
+- src/App.test.js — 339 passing tests (TDD), Supabase mocked via src/__mocks__/supabase.js
 - src/supabase.js — creates the Supabase client from REACT_APP_SUPABASE_URL/_KEY (falling back to production's own public values) - see Staging environment above for how the staging build overrides these
 - src/index.js — app entry point; also where Google Analytics loads (production only) and staging's noindex meta tag gets injected - see SEO & Analytics above
 - supabase/functions/send-contact/index.ts — public Contact Us form handler: relays name/email-or-phone/message to Kim & Estee by SMS (reuses KIM_PHONE/ESTEE_PHONE). Deployed normally (no --no-verify-jwt) since it's called via the Supabase JS client like settings/lookup-client/submit-booking
