@@ -1,19 +1,19 @@
 {
   "files": {
-    "main.css": "https://bayviewboarding.com/static/css/main.5b86cb38.css",
-    "main.js": "https://bayviewboarding.com/static/js/main.2cd3e988.js",
-    "static/js/755.2bd8c0a3.chunk.js": "https://bayviewboarding.com/static/js/755.2bd8c0a3.chunk.js",
-    "static/js/68.63eb8e44.chunk.js": "https://bayviewboarding.com/static/js/68.63eb8e44.chunk.js",
+    "main.css": "https://bayviewboarding.com/static/css/main.e951e85a.css",
+    "main.js": "https://bayviewboarding.com/static/js/main.635d654b.js",
+    "static/js/755.8df5a686.chunk.js": "https://bayviewboarding.com/static/js/755.8df5a686.chunk.js",
+    "static/js/294.b8ec6682.chunk.js": "https://bayviewboarding.com/static/js/294.b8ec6682.chunk.js",
     "static/js/191.033de152.chunk.js": "https://bayviewboarding.com/static/js/191.033de152.chunk.js",
     "index.html": "https://bayviewboarding.com/index.html",
-    "main.5b86cb38.css.map": "https://bayviewboarding.com/static/css/main.5b86cb38.css.map",
-    "main.2cd3e988.js.map": "https://bayviewboarding.com/static/js/main.2cd3e988.js.map",
-    "755.2bd8c0a3.chunk.js.map": "https://bayviewboarding.com/static/js/755.2bd8c0a3.chunk.js.map",
-    "68.63eb8e44.chunk.js.map": "https://bayviewboarding.com/static/js/68.63eb8e44.chunk.js.map",
+    "main.e951e85a.css.map": "https://bayviewboarding.com/static/css/main.e951e85a.css.map",
+    "main.635d654b.js.map": "https://bayviewboarding.com/static/js/main.635d654b.js.map",
+    "755.8df5a686.chunk.js.map": "https://bayviewboarding.com/static/js/755.8df5a686.chunk.js.map",
+    "294.b8ec6682.chunk.js.map": "https://bayviewboarding.com/static/js/294.b8ec6682.chunk.js.map",
     "191.033de152.chunk.js.map": "https://bayviewboarding.com/static/js/191.033de152.chunk.js.map"
   },
   "entrypoints": [
-    "static/css/main.5b86cb38.css",
-    "static/js/main.2cd3e988.js"
+    "static/css/main.e951e85a.css",
+    "static/js/main.635d654b.js"
   ]
 }
