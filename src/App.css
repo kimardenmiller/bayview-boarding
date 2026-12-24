@@ -249,3 +249,10 @@
 .portal-cancel-confirm { margin-top: 8px; padding: 10px 12px; background: #342A19; border-radius: 6px; }
 .about-content .portal-cancel-confirm p { font-size: 0.85rem; margin-bottom: 8px; }
 .portal-notice { background: #1F2A1E; border: 1px solid #A8C4A2; color: #A3B5C5; font-size: 0.88rem; padding: 10px 12px; border-radius: 6px; margin-bottom: 12px; }
+
+/* Required-field marks (Dec 24, 2026) */
+.required-mark { color: #C0392B; font-weight: 600; }
+.required-legend { font-size: 0.78rem; color: #938A7E; margin: 0 0 14px; }
+.yes-no { display: flex; gap: 24px; }
+.yes-no label { display: flex; align-items: center; gap: 8px; font-size: 0.92rem; color: #C3BFBB; cursor: pointer; }
+.yes-no input[type="checkbox"] { width: 18px; height: 18px; padding: 0; margin: 0; border: none; accent-color: #7D9B76; -webkit-appearance: checkbox; appearance: auto; }

@@ -345,7 +345,7 @@ function OwnerNotes({ client: c }) {
   return (
     <div className="rate-setting client-notes">
       <label className="field-label">Private notes (admin only)</label>
-      <textarea aria-label={`Private notes about ${c.name}`} rows={3} style={notesBox} value={draft} onChange={e => setDraft(e.target.value)} />
+      <textarea aria-label={`Private notes about ${c.name}`} placeholder={`Private notes about ${(c.name || '').trim().split(/\s+/)[0]}`} rows={3} style={notesBox} value={draft} onChange={e => setDraft(e.target.value)} />
       <div style={{ display: 'flex', gap: 8, alignItems: 'center', marginTop: 4 }}>
         <button className="btn-secondary" style={{ padding: '4px 10px', fontSize: '0.78rem' }} disabled={saving || !c.id || draft === c.adminNotes}
           onClick={() => save('setOwnerNotes', { ownerId: c.id, notes: draft }, 'Notes saved.')}>

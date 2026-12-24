@@ -1,9 +1,9 @@
 import { useState } from 'react';
 import { supabase } from './supabase';
 import { WAIVER_SECTIONS } from './waiver';
-import { formatDate, todayISO, calcCostBreakdown, formatMoney, emptyDog, dogIsComplete, dogProfileErrors, vetDropdownOptions, formatCancellationPolicy, formatTime12h } from './calc';
+import { formatDate, todayISO, calcCostBreakdown, formatMoney, emptyDog, dogIsComplete, dogProfileErrors, vetDropdownOptions, VET_OTHER, formatCancellationPolicy, formatTime12h } from './calc';
 import CostBreakdown from './CostBreakdown';
-import Field from './Field';
+import Field, { RequiredLegend } from './Field';
 import DogProfileFields from './DogProfileFields';
 
 // The entire booking wizard (Owner Info -> Dog pages -> Stay Dates ->
@@ -129,6 +129,7 @@ function StepOwner({ data, onChange, onNext, vetOptions, multiDogDiscount }) {
     if (!data.ownerName.trim()) e.ownerName = 'Required';
     if (!data.ownerEmail.trim()) e.ownerEmail = 'Required';
     if (!data.vetName || data.vetName === 'Select a Vet') e.vetName = 'Required';
+    if (data.vetName === VET_OTHER && !(data.vetOther || '').trim()) e.vetOther = "Required - type your vet's name";
     if (!data.dogs.every(dogIsComplete)) e.dogs = 'Every dog needs its full profile filled in - click Edit on each one below.';
     return e;
   }
@@ -140,6 +141,12 @@ function StepOwner({ data, onChange, onNext, vetOptions, multiDogDiscount }) {
   }
 
   const canContinue = Object.keys(getErrors()).length === 0;
+
+  // A returning owner's vet that isn't on the clinic list (typed in under
+  // "Other" before) shows as its own choice, the same way My Stays does.
+  const vetChoices = data.vetName && !vetOptions.includes(data.vetName)
+    ? [vetOptions[0], data.vetName, ...vetOptions.slice(1)]
+    : vetOptions;
 
   if (editingDogIndex !== null) {
     return (
@@ -169,7 +176,8 @@ function StepOwner({ data, onChange, onNext, vetOptions, multiDogDiscount }) {
         Edit on each dog to fill out their profile — we ask everything up
         front so nothing's missing when you drop off.
       </p>
-      <Field label="Phone Number" hint="Returning client? Enter your number and click Look up to auto-fill." error={errors.ownerPhone}>
+      <RequiredLegend />
+      <Field label="Phone Number" required hint="Returning client? Enter your number and click Look up to auto-fill." error={errors.ownerPhone}>
         <div className="email-row">
           <input value={data.ownerPhone} onChange={e => onChange('ownerPhone', e.target.value)} placeholder="(415) 555-0100" type="tel" />
           <button className="btn-secondary" onClick={lookupPhone} style={{ whiteSpace: 'nowrap', padding: '10px 14px' }}>
@@ -178,18 +186,23 @@ function StepOwner({ data, onChange, onNext, vetOptions, multiDogDiscount }) {
         </div>
         {found && <div style={{ fontSize: '0.78rem', color: '#7D9B76', marginTop: 4 }}>✓ Info found — please review below</div>}
       </Field>
-      <Field label="Your Full Name" error={errors.ownerName}>
+      <Field label="Your Full Name" required error={errors.ownerName}>
         <input value={data.ownerName} onChange={e => onChange('ownerName', e.target.value)} placeholder="Jane Smith" />
       </Field>
-      <Field label="Email Address" error={errors.ownerEmail}>
+      <Field label="Email Address" required error={errors.ownerEmail}>
         <input value={data.ownerEmail} onChange={e => onChange('ownerEmail', e.target.value)} placeholder="jane@email.com" type="email" />
       </Field>
-      <Field label="Veterinarian" error={errors.vetName}>
-        <select value={data.vetName} onChange={e => onChange('vetName', e.target.value)}>
-          {vetOptions.map((v, i) => <option key={i} value={v}>{v}</option>)}
+      <Field label="Veterinarian" required error={errors.vetName}>
+        <select aria-label="Veterinarian" value={data.vetName} onChange={e => onChange('vetName', e.target.value)}>
+          {vetChoices.map((v, i) => <option key={i} value={v}>{v}</option>)}
         </select>
       </Field>
-      <Field label="Dogs" error={errors.dogs}>
+      {data.vetName === VET_OTHER && (
+        <Field label="Your vet's name" required error={errors.vetOther}>
+          <input aria-label="Your vet's name" value={data.vetOther || ''} onChange={e => onChange('vetOther', e.target.value)} />
+        </Field>
+      )}
+      <Field label="Dogs" required error={errors.dogs}>
         <div className="dog-count-list">
           {data.dogs.map((dog, i) => (
             <div className="dog-count-row" key={i}>

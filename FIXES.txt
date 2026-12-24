@@ -92,6 +92,18 @@ DEFERRED (revisit only if it actually blocks something)
 
 COMPLETED
 ---------
+- Dec 24, 2026 (v1.62.0): Owner screen and dog fields round (on request).
+  Owner screen: red asterisks on phone/name/email/vet/dogs plus the
+  "* indicates a required field" legend; the vet dropdown's "Other — see
+  notes" opens a required "Your vet's name" box, and that typed name is
+  what's saved as the vet. Dog fields (booking form and My Stays): the 4
+  Yes/No questions are paired Yes/No checkboxes; recall details always
+  required, feeding routine required after a Yes; asterisks + legend;
+  "e.g., Buddy"/"e.g., Golden Retriever" and a recall example
+  placeholder. Admin owner notes placeholder "Private notes about
+  {first name}". Flea-and-tick sentences added to the default Booking
+  Confirmation and Drop-off Reminder (the live settings row needs its
+  own update - it doesn't pick up a new default). Front end only.
 - Dec 23, 2026 (v1.57.0-v1.61.0): Intake and admin round (on request).
   (1) Loochu's blank "Aggression noted:" was the owner ticking Yes with
   no text on a quick second booking, which then overwrote the profile's

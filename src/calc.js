@@ -8,8 +8,12 @@
 // module makes that straightforward.
 import { DEFAULT_MULTI_DOG_DISCOUNT, DEFAULT_HOLIDAY_UPCHARGE, DEFAULT_MINIMUM_STAY } from './defaults';
 
+// The vet dropdown's last choice. On the booking form, picking it opens a
+// required box for the vet's name (Dec 24, 2026).
+export const VET_OTHER = 'Other — see notes';
+
 export function vetDropdownOptions(vets) {
-  return ['Select a Vet', ...vets, 'Other — see notes'];
+  return ['Select a Vet', ...vets, VET_OTHER];
 }
 
 export function formatDate(iso) {
@@ -324,6 +328,10 @@ export function dogProfileErrors(dog) {
   if (!(dog.behaviors || '').trim()) e.behaviors = 'Required - type "None" if there are none';
   if (!dog.recall) e.recall = 'Please select an answer';
   if (!dog.eatsExtras) e.eatsExtras = 'Please select an answer';
+  // Required too since Dec 24, 2026 (on request): recall details always,
+  // the feeding routine whenever the answer is Yes.
+  if (!(dog.recallDetail || '').trim()) e.recallDetail = 'Required - type "N/A" if it doesn\'t apply';
+  if (dog.eatsExtras === 'yes' && !(dog.feedingDetail || '').trim()) e.feedingDetail = 'Please describe';
   return e;
 }
 

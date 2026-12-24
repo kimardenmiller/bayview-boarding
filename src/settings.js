@@ -73,9 +73,9 @@ export const SETTINGS = {
   // columns, admin-only readable (see settings/index.ts) - never in this
   // file, which ships in the public client JS bundle.
 
-  SMS_CONFIRMATION: `Hi {firstName}! {dogName}'s stay at Bayview Boarding is confirmed. Drop-off: {dropDate} at {dropTime}. Pick-up: {pickDate} at {pickTime}. Estimated cost: ${'{estimatedCost}'}.{extraChargesNote} — Kim & Estee`,
+  SMS_CONFIRMATION: `Hi {firstName}! {dogName}'s stay at Bayview Boarding is confirmed. Drop-off: {dropDate} at {dropTime}. Pick-up: {pickDate} at {pickTime}. Estimated cost: ${'{estimatedCost}'}.{extraChargesNote} Please make sure {dogName} is current on flea and tick prevention. Ticks are heavy on our trails during the rainy season. A tick collar can be a helpful extra layer, and your vet can recommend one. — Kim & Estee`,
 
-  SMS_REMINDER: `Hi {firstName}! Just a reminder that {dogName}'s stay at Bayview Boarding starts tomorrow at {dropTime}. Here's what to bring:\n{packingList}\nSee you then! — Kim & Estee`,
+  SMS_REMINDER: `Hi {firstName}! Just a reminder that {dogName}'s stay at Bayview Boarding starts tomorrow at {dropTime}. Here's what to bring:\n{packingList}\nPlease make sure {dogName} is current on flea and tick prevention. Ticks are heavy on our trails during the rainy season. A tick collar can be a helpful extra layer, and your vet can recommend one.\nSee you then! — Kim & Estee`,
 
   // "Please leave us a review" (Sept 26, 2026, on request, once the
   // Google Business Profile existed) links straight to Google's own

@@ -13,7 +13,7 @@ import './App.css';
 // own module (Sept 30, 2026, code-splitting - see defaults.js) since
 // both this file and the lazy-loaded AdminPanel.js need them.
 import { DEFAULT_RATE, DEFAULT_MINIMUM_STAY, DEFAULT_MULTI_DOG_DISCOUNT, DEFAULT_HOLIDAY_UPCHARGE, DEFAULT_VETS, DEFAULT_PACKING_LIST, DEFAULT_SMS_TEMPLATES, DEFAULT_SMS_FOOTER, DEFAULT_CANCELLATION_POLICY } from './defaults';
-import { calcCostBreakdown, emptyDog, dogIsComplete } from './calc';
+import { calcCostBreakdown, emptyDog, dogIsComplete, VET_OTHER } from './calc';
 import Field from './Field';
 
 // A plain public/ path, not a webpack import (Sept 30, 2026, on
@@ -638,7 +638,7 @@ export default function App() {
   function emptyForm() {
     return {
       ownerName: '', ownerPhone: '', ownerEmail: '',
-      vetName: 'Select a Vet',
+      vetName: 'Select a Vet', vetOther: '',
       dogs: [emptyDog()], // "Number of Dogs" defaults to 1, but is still freely editable (see setDogCountText)
       checkIn: '', checkOut: '', dropTime: '', pickupTime: '', notes: '',
       agreed: false, signature: '',
@@ -665,7 +665,8 @@ export default function App() {
         name: form.ownerName,
         phone: form.ownerPhone,
         email: form.ownerEmail.toLowerCase(),
-        vetName: form.vetName,
+        // "Other — see notes" sends the vet name the owner typed instead.
+        vetName: form.vetName === VET_OTHER ? (form.vetOther || '').trim() : form.vetName,
       },
       dogs: form.dogs.map(d => ({
         name: d.name,

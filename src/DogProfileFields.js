@@ -1,6 +1,6 @@
 import { supabase } from './supabase';
 import { calcAge, todayISO } from './calc';
-import Field from './Field';
+import Field, { RequiredLegend } from './Field';
 import resizeImage from './resizeImage';
 
 // A dog's profile fields (name, photos, breed, DOB, spay/neuter, a
@@ -58,9 +58,10 @@ export default function DogProfileFields({ dog, onField, errors, showName = true
 
   return (
     <>
+      <RequiredLegend />
       {showName && (
-        <Field label="Dog's Name" error={errors.name}>
-          <input value={dog.name} onChange={e => onField('name', e.target.value)} placeholder="Buddy" />
+        <Field label="Dog's Name" error={errors.name} required>
+          <input value={dog.name} onChange={e => onField('name', e.target.value)} placeholder="e.g., Buddy" />
         </Field>
       )}
       <Field label="Photos (optional)">
@@ -88,14 +89,14 @@ export default function DogProfileFields({ dog, onField, errors, showName = true
         )}
         <input type="file" accept="image/*" multiple aria-label="Photos (optional)" onChange={handlePhotoChange} />
       </Field>
-      <Field label="Breed" error={errors.breed}>
-        <input value={dog.breed} onChange={e => onField('breed', e.target.value)} placeholder="Golden Retriever" />
+      <Field label="Breed" error={errors.breed} required>
+        <input value={dog.breed} onChange={e => onField('breed', e.target.value)} placeholder="e.g., Golden Retriever" />
       </Field>
-      <Field label="Date of Birth" error={errors.dob}>
+      <Field label="Date of Birth" error={errors.dob} required>
         <input type="date" value={dog.dob} max={todayISO()} onChange={e => onField('dob', e.target.value)} />
         {age && <div style={{ fontSize: '0.78rem', color: '#7D9B76', marginTop: 4 }}>Age: {age}</div>}
       </Field>
-      <Field label="Spayed / Neutered?" error={errors.spayNeuter}>
+      <Field label="Spayed / Neutered?" error={errors.spayNeuter} required>
         <select aria-label="Spayed / Neutered?" value={dog.spayNeuter} onChange={e => onField('spayNeuter', e.target.value)}>
           <option value="">Select one</option>
           <option value="yes">Yes</option>
@@ -104,64 +105,67 @@ export default function DogProfileFields({ dog, onField, errors, showName = true
         </select>
       </Field>
       <h3 className="dog-section-heading">Behaviors</h3>
-      <Field label="Any aggression history toward people or dogs?" error={errors.aggressionHistory}>
-        <select aria-label="Aggression history" value={dog.aggressionHistory} onChange={e => onField('aggressionHistory', e.target.value)}>
-          <option value="">Select one</option>
-          <option value="no">No</option>
-          <option value="yes">Yes — I'll describe below</option>
-        </select>
+      <Field label="Any aggression history toward people or dogs?" error={errors.aggressionHistory} required>
+        <YesNo name="Aggression history" value={dog.aggressionHistory} onChange={v => onField('aggressionHistory', v)} />
       </Field>
       {dog.aggressionHistory === 'yes' && (
-        <Field label="Please describe" error={errors.aggressionDetail}>
-          <textarea value={dog.aggressionDetail} onChange={e => onField('aggressionDetail', e.target.value)} rows={3} placeholder="Describe any known triggers or incidents" />
+        <Field label="Please describe" error={errors.aggressionDetail} required>
+          <textarea aria-label="Aggression details" value={dog.aggressionDetail} onChange={e => onField('aggressionDetail', e.target.value)} rows={3} placeholder="Describe any known triggers or incidents" />
         </Field>
       )}
       <Field
         label={<strong>Please tell us about any other behaviors we should know about.</strong>}
         hint={<em>For example, slipping out of doors or gates, pulling hard on a leash, counter surfing, or barking when guests arrive or when left alone. It's important that we know about any of these behaviors so we can plan ahead. If there are none, please type "None."</em>}
         error={errors.behaviors}
+        required
       >
         <textarea aria-label="Other behaviors" value={dog.behaviors} onChange={e => onField('behaviors', e.target.value)} rows={3} placeholder="What happens, and what helps?" />
       </Field>
-      <Field label="Does your dog come reliably when called, well enough for off-leash hikes?" error={errors.recall}>
-        <select aria-label="Recall" value={dog.recall} onChange={e => onField('recall', e.target.value)}>
-          <option value="">Select one</option>
-          <option value="no">No</option>
-          <option value="yes">Yes</option>
-        </select>
+      <Field label="Does your dog come reliably when called, well enough for off-leash hikes?" error={errors.recall} required>
+        <YesNo name="Recall" value={dog.recall} onChange={v => onField('recall', v)} />
       </Field>
-      <Field label="Tell us more about your dog's recall, and about any other commands your dog responds to.">
-        <textarea aria-label="Recall details" value={dog.recallDetail} onChange={e => onField('recallDetail', e.target.value)} rows={2} />
+      <Field label="Tell us more about your dog's recall, and about any other commands your dog responds to." error={errors.recallDetail} required>
+        <textarea aria-label="Recall details" value={dog.recallDetail} onChange={e => onField('recallDetail', e.target.value)} rows={2} placeholder="e.g., Comes right away at home, but not around squirrels or other dogs. Knows sit, stay, down, and leave it." />
       </Field>
       <Field
         label="Does your dog eat more than just kibble?"
         hint="Extras include toppers, fresh or refrigerated food, or supplements."
         error={errors.eatsExtras}
+        required
       >
         <div className="field-note"><em>Extras beyond plain kibble typically carry a small daily per-ingredient charge. We'll confirm your extras before we book your stay.</em></div>
-        <select aria-label="Feeding extras" value={dog.eatsExtras} onChange={e => onField('eatsExtras', e.target.value)}>
-          <option value="">Select one</option>
-          <option value="no">No</option>
-          <option value="yes">Yes</option>
-        </select>
+        <YesNo name="Feeding extras" value={dog.eatsExtras} onChange={v => onField('eatsExtras', v)} />
       </Field>
       {dog.eatsExtras === 'yes' && (
-        <Field label="Please describe the feeding routine, including ingredients and how often.">
+        <Field label="Please describe the feeding routine, including ingredients and how often." error={errors.feedingDetail} required>
           <textarea aria-label="Feeding routine" value={dog.feedingDetail} onChange={e => onField('feedingDetail', e.target.value)} rows={3} />
         </Field>
       )}
-      <Field label="Any health conditions or heat sensitivity?" error={errors.healthConcerns}>
-        <select aria-label="Health conditions" value={dog.healthConcerns} onChange={e => onField('healthConcerns', e.target.value)}>
-          <option value="">Select one</option>
-          <option value="no">No</option>
-          <option value="yes">Yes — I'll describe below</option>
-        </select>
+      <Field label="Any health conditions or heat sensitivity?" error={errors.healthConcerns} required>
+        <YesNo name="Health conditions" value={dog.healthConcerns} onChange={v => onField('healthConcerns', v)} />
       </Field>
       {dog.healthConcerns === 'yes' && (
-        <Field label="Please describe" error={errors.healthDetail}>
-          <textarea value={dog.healthDetail} onChange={e => onField('healthDetail', e.target.value)} rows={3} placeholder="Describe any conditions, limitations, or sensitivities" />
+        <Field label="Please describe" error={errors.healthDetail} required>
+          <textarea aria-label="Health details" value={dog.healthDetail} onChange={e => onField('healthDetail', e.target.value)} rows={3} placeholder="Describe any conditions, limitations, or sensitivities" />
         </Field>
       )}
     </>
+  );
+}
+
+// Two side-by-side checkboxes, Yes and No, that act as one answer (Dec 24,
+// 2026, on request - replaced a Yes/No dropdown). Checking one unchecks
+// the other; unchecking the checked one clears the answer. `name` labels
+// the group for screen readers (and tests).
+function YesNo({ name, value, onChange }) {
+  return (
+    <div className="yes-no" role="group" aria-label={name}>
+      {[['yes', 'Yes'], ['no', 'No']].map(([v, label]) => (
+        <label key={v}>
+          <input type="checkbox" checked={value === v} onChange={e => onChange(e.target.checked ? v : '')} />
+          {label}
+        </label>
+      ))}
+    </div>
   );
 }

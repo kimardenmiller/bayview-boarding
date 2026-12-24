@@ -4,13 +4,25 @@
 // its own tiny module (Sept 30, 2026, code-splitting) rather than
 // living inside either one, so neither chunk has to import the other
 // just for this.
-export default function Field({ label, error, children, hint }) {
+//
+// `required` adds a red asterisk after the label (Dec 24, 2026, on
+// request - owner information screen and dog fields only for now).
+export default function Field({ label, error, children, hint, required }) {
   return (
     <div className={`field${error ? ' field--error' : ''}`}>
-      <label className="field-label">{label}</label>
+      <label className="field-label">{label}{required && <RequiredMark />}</label>
       {hint && <div className="field-hint">{hint}</div>}
       {children}
       {error && <div className="field-error">{error}</div>}
     </div>
   );
+}
+
+export function RequiredMark() {
+  return <span className="required-mark" aria-hidden="true"> *</span>;
+}
+
+// The legend that goes with RequiredMark, shown above the first field.
+export function RequiredLegend() {
+  return <p className="required-legend"><span className="required-mark">*</span> indicates a required field</p>;
 }
