@@ -1117,6 +1117,11 @@ above.
   returned by a public read, unlike everything else in this bullet.
 - Follow TDD — write tests before new features
 - Commit messages use format: "v1.x - description"
+- Once a change is live, add a Change Log entry (Dec 24, 2026, on
+  request): one plain-English line per visible change in the
+  `change_log` table, dated the day it shipped, written for a business
+  owner rather than as a commit message. It shows at the top of Admin >
+  Updates.
 - At the start of any work session here, check the "Submit Idea" queue
   (admin panel > 💡 Ideas & Bugs) for open tester feedback, same habit as
   checking FIXES.txt itself (Sept 16, 2026) - it's the mechanism Kim
