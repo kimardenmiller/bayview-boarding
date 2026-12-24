@@ -1,0 +1,98 @@
+-- Change log (Dec 24, 2026, on request): dated notes about what changed,
+-- shown at the top of the admin panel's Updates tab, newest first.
+-- Admins add, edit and delete entries through admin-data (password
+-- checked there). RLS on with zero policies, like every other table -
+-- no public access at all.
+create table if not exists public.change_log (
+  id uuid primary key default gen_random_uuid(),
+  entry_date date not null default current_date,
+  text text not null check (length(btrim(text)) between 1 and 1000),
+  created_at timestamptz not null default now(),
+  updated_at timestamptz
+);
+alter table public.change_log enable row level security;
+
+-- Seeded with the site's history, built from the git log (real commit
+-- dates, related commits grouped into one plain-English entry; docs,
+-- tests and behind-the-scenes changes left out), then the Dec 24 rounds.
+-- created_at only breaks ties within a day: later rows count as newer.
+-- Skipped if the table already has entries, so a re-run never doubles it.
+insert into public.change_log (entry_date, text, created_at)
+select v.entry_date::date, v.text, v.created_at from (values
+  ('2026-09-03', 'Booking form launched: owner and dog details, vet list, drop-off and pick-up times, and a cost estimate, saved to the database', timestamptz '2026-12-24 00:00:00+00' + interval '0 seconds'),
+  ('2026-09-12', 'Returning clients are recognized by phone number, and email became required', timestamptz '2026-12-24 00:00:00+00' + interval '1 seconds'),
+  ('2026-09-12', 'Clients get a text confirming their booking; packing list, privacy policy and terms pages added', timestamptz '2026-12-24 00:00:00+00' + interval '2 seconds'),
+  ('2026-09-12', 'Client information locked down so only the admin panel (with its password) can read it', timestamptz '2026-12-24 00:00:00+00' + interval '3 seconds'),
+  ('2026-09-12', 'Waiver now includes consent to receive texts, as required for business texting approval', timestamptz '2026-12-24 00:00:00+00' + interval '4 seconds'),
+  ('2026-09-12', 'New full-screen landing page with the hero photo and a "Book My Stay" button', timestamptz '2026-12-24 00:00:00+00' + interval '5 seconds'),
+  ('2026-09-13', 'Texts sent to the business number get an automatic reply and are forwarded to Kim and Estee', timestamptz '2026-12-24 00:00:00+00' + interval '6 seconds'),
+  ('2026-09-13', 'Multi-dog discount (10% off each additional dog) and a holiday upcharge (+30%) added to pricing', timestamptz '2026-12-24 00:00:00+00' + interval '7 seconds'),
+  ('2026-09-14', 'Each dog now has its own full profile (breed, birth date, spay/neuter, aggression and health) that carries over to future bookings', timestamptz '2026-12-24 00:00:00+00' + interval '8 seconds'),
+  ('2026-09-14', 'Vet moved to the owner page; past check-in dates can no longer be booked', timestamptz '2026-12-24 00:00:00+00' + interval '9 seconds'),
+  ('2026-09-14', 'Day rate, discount, holiday upcharge and vet list became editable in the admin panel', timestamptz '2026-12-24 00:00:00+00' + interval '10 seconds'),
+  ('2026-09-14', 'Clients get a reminder text the day before drop-off; admin can send a billing text', timestamptz '2026-12-24 00:00:00+00' + interval '11 seconds'),
+  ('2026-09-15', 'About Us page, a menu on every screen, and a Contact Us form that texts Kim and Estee', timestamptz '2026-12-24 00:00:00+00' + interval '12 seconds'),
+  ('2026-09-15', 'Packing list and text messages became editable in admin; each booking keeps a copy of the waiver exactly as signed', timestamptz '2026-12-24 00:00:00+00' + interval '13 seconds'),
+  ('2026-09-15', 'Business texting approved by the carriers, so texts to clients now reliably go through', timestamptz '2026-12-24 00:00:00+00' + interval '14 seconds'),
+  ('2026-09-15', '"Submit Idea" page added so testers can send suggestions to the admin panel', timestamptz '2026-12-24 00:00:00+00' + interval '15 seconds'),
+  ('2026-09-15', 'Testers list added, with a button to text all testers an invitation', timestamptz '2026-12-24 00:00:00+00' + interval '16 seconds'),
+  ('2026-09-16', 'Clients get a reminder text the day before pick-up; admin gets an Unbilled Stays list', timestamptz '2026-12-24 00:00:00+00' + interval '17 seconds'),
+  ('2026-09-16', 'Owners add and remove dogs from a list on the owner page instead of typing a number of dogs', timestamptz '2026-12-24 00:00:00+00' + interval '18 seconds'),
+  ('2026-09-16', 'Past Stays grouped by owner, with the full billing math shown on every stay', timestamptz '2026-12-24 00:00:00+00' + interval '19 seconds'),
+  ('2026-09-17', 'Partial days are billed by the hour instead of rounding up to a whole day', timestamptz '2026-12-24 00:00:00+00' + interval '20 seconds'),
+  ('2026-09-17', 'Kim and Estee get a copy of every text sent to a client', timestamptz '2026-12-24 00:00:00+00' + interval '21 seconds'),
+  ('2026-09-17', 'Billing text shows the full cost breakdown; the packing list is one bullet per line', timestamptz '2026-12-24 00:00:00+00' + interval '22 seconds'),
+  ('2026-09-18', 'One shared footer (with STOP to opt out) on every text; manager phone numbers editable in admin', timestamptz '2026-12-24 00:00:00+00' + interval '23 seconds'),
+  ('2026-09-18', 'Ideas can be marked On List or Rejected, or deleted', timestamptz '2026-12-24 00:00:00+00' + interval '24 seconds'),
+  ('2026-09-19', 'About Us moved onto the landing page, below the hero photo', timestamptz '2026-12-24 00:00:00+00' + interval '25 seconds'),
+  ('2026-09-19', 'Packing list items can be edited and reordered in admin', timestamptz '2026-12-24 00:00:00+00' + interval '26 seconds'),
+  ('2026-09-19', 'Search basics and Google Analytics added', timestamptz '2026-12-24 00:00:00+00' + interval '27 seconds'),
+  ('2026-09-21', 'Bookings became requests: admin approves or denies each one, and the client is texted either way', timestamptz '2026-12-24 00:00:00+00' + interval '28 seconds'),
+  ('2026-09-21', '"Awaiting Payment" list and a Mark Paid button added', timestamptz '2026-12-24 00:00:00+00' + interval '29 seconds'),
+  ('2026-09-21', 'About page photos can be uploaded, reordered and removed from admin', timestamptz '2026-12-24 00:00:00+00' + interval '30 seconds'),
+  ('2026-09-21', 'Owners can upload a photo of their dog with the booking', timestamptz '2026-12-24 00:00:00+00' + interval '31 seconds'),
+  ('2026-09-22', 'Several photos per dog allowed; every photo enlarges when you hover over it', timestamptz '2026-12-24 00:00:00+00' + interval '32 seconds'),
+  ('2026-09-23', 'Google search listing details added (business info, star rating)', timestamptz '2026-12-24 00:00:00+00' + interval '33 seconds'),
+  ('2026-09-24', 'Minimum stay setting added; booking requests can be edited before approving; every stay card shows each dog''s details', timestamptz '2026-12-24 00:00:00+00' + interval '34 seconds'),
+  ('2026-09-25', 'The site moved to its own address, bayviewboarding.com', timestamptz '2026-12-24 00:00:00+00' + interval '35 seconds'),
+  ('2026-09-25', 'Approved bookings go on the Bayview Boarding Google Calendar: an all-day block plus drop-off and pick-up events', timestamptz '2026-12-24 00:00:00+00' + interval '36 seconds'),
+  ('2026-09-26', 'Calendar events stay in sync when a stay is edited, and come back if deleted by mistake', timestamptz '2026-12-24 00:00:00+00' + interval '37 seconds'),
+  ('2026-09-26', 'Reminder texts go out exactly 24 hours before drop-off and pick-up', timestamptz '2026-12-24 00:00:00+00' + interval '38 seconds'),
+  ('2026-09-26', 'Paw print icon in the browser tab; Privacy Policy and Terms added to the menu', timestamptz '2026-12-24 00:00:00+00' + interval '39 seconds'),
+  ('2026-09-26', 'A bayviewboarding.com/?book link opens straight to the booking form', timestamptz '2026-12-24 00:00:00+00' + interval '40 seconds'),
+  ('2026-09-26', '"Leave us a Google review" link on the About section and in the billing text', timestamptz '2026-12-24 00:00:00+00' + interval '41 seconds'),
+  ('2026-09-30', 'Landing page loads much faster on phones', timestamptz '2026-12-24 00:00:00+00' + interval '42 seconds'),
+  ('2026-09-30', 'Clients get a thank-you text with a review link when a stay is marked Paid', timestamptz '2026-12-24 00:00:00+00' + interval '43 seconds'),
+  ('2026-10-08', 'Fixed reminder texts that could go out after a pick-up time had already passed', timestamptz '2026-12-24 00:00:00+00' + interval '44 seconds'),
+  ('2026-10-14', 'Google Ads can now see when a visit leads to a booking request or contact message', timestamptz '2026-12-24 00:00:00+00' + interval '45 seconds'),
+  ('2026-10-14', 'Times in texts show as AM/PM ("9:00 AM") instead of 24-hour', timestamptz '2026-12-24 00:00:00+00' + interval '46 seconds'),
+  ('2026-10-20', 'Approved stays can be edited and saved without sending a bill, and the calendar updates to match', timestamptz '2026-12-24 00:00:00+00' + interval '47 seconds'),
+  ('2026-10-23', 'Direct links to About, Reviews and Contact for Google Ads', timestamptz '2026-12-24 00:00:00+00' + interval '48 seconds'),
+  ('2026-10-29', 'My Stays: clients sign in with their phone and a texted code to see their stays', timestamptz '2026-12-24 00:00:00+00' + interval '49 seconds'),
+  ('2026-10-29', 'Clients can cancel from My Stays; a cancellation fee applies under the admin-set policy', timestamptz '2026-12-24 00:00:00+00' + interval '50 seconds'),
+  ('2026-10-30', 'My Stays: clients can update their email, vet and dog profiles, change dates, or book again', timestamptz '2026-12-24 00:00:00+00' + interval '51 seconds'),
+  ('2026-11-03', 'Photos are shrunk before upload, so they load faster and use less storage', timestamptz '2026-12-24 00:00:00+00' + interval '52 seconds'),
+  ('2026-11-30', 'Christmas Eve added to the holiday upcharge nights', timestamptz '2026-12-24 00:00:00+00' + interval '53 seconds'),
+  ('2026-11-30', 'Admin can cancel an approved stay, with an editable cancellation fee', timestamptz '2026-12-24 00:00:00+00' + interval '54 seconds'),
+  ('2026-11-30', 'Clients get a text 2 hours before pick-up asking them to share their ETA in the group text', timestamptz '2026-12-24 00:00:00+00' + interval '55 seconds'),
+  ('2026-12-09', 'Admin panel split into tabs: Stays, Clients, Pricing, Content, Messages, and Ideas & Testers', timestamptz '2026-12-24 00:00:00+00' + interval '56 seconds'),
+  ('2026-12-09', 'Clients tab with owner pages; Send Statement texts one bill for all of an owner''s unbilled stays', timestamptz '2026-12-24 00:00:00+00' + interval '57 seconds'),
+  ('2026-12-09', 'Current and Upcoming lists added to Stays; only finished stays count as Unbilled', timestamptz '2026-12-24 00:00:00+00' + interval '58 seconds'),
+  ('2026-12-09', 'Admin-only daycare: turned on per owner, booked from the owner page, with its own day rate', timestamptz '2026-12-24 00:00:00+00' + interval '59 seconds'),
+  ('2026-12-12', 'Cancelling a daycare day no longer texts the owner', timestamptz '2026-12-24 00:00:00+00' + interval '60 seconds'),
+  ('2026-12-13', 'The site has a dark color scheme', timestamptz '2026-12-24 00:00:00+00' + interval '61 seconds'),
+  ('2026-12-17', 'Admin can book an overnight stay from the owner page; the owner gets the normal confirmation text', timestamptz '2026-12-24 00:00:00+00' + interval '62 seconds'),
+  ('2026-12-23', 'A Yes on aggression or health now needs a description; stay cards show "Yes, no details given" when one is missing', timestamptz '2026-12-24 00:00:00+00' + interval '63 seconds'),
+  ('2026-12-23', 'Booking form asks about other behaviors, recall, feeding and (for new owners) meet and greet times', timestamptz '2026-12-24 00:00:00+00' + interval '64 seconds'),
+  ('2026-12-23', 'Stay cards show Behaviors, Feeding and Recall, plus meet and greet times on new owners'' requests', timestamptz '2026-12-24 00:00:00+00' + interval '65 seconds'),
+  ('2026-12-23', 'Extra charges can be added to a booking request, with a Resend Confirmation text', timestamptz '2026-12-24 00:00:00+00' + interval '66 seconds'),
+  ('2026-12-23', 'Private notes on owners and dogs, and a Do not rebook flag on dogs', timestamptz '2026-12-24 00:00:00+00' + interval '67 seconds'),
+  ('2026-12-24', 'Clients: owner private notes box placeholder now reads "Private notes about" plus the owner''s first name', timestamptz '2026-12-24 00:00:00+00' + interval '68 seconds'),
+  ('2026-12-24', 'Messages: flea and tick prevention reminder added to the Booking Confirmation and 24-hour Drop-off Reminder', timestamptz '2026-12-24 00:00:00+00' + interval '69 seconds'),
+  ('2026-12-24', 'Booking form: proposed meet and greet times must be at least 24 hours before check-in', timestamptz '2026-12-24 00:00:00+00' + interval '70 seconds'),
+  ('2026-12-24', 'Booking form: new owners start with an Add your first dog button, with no blank dog', timestamptz '2026-12-24 00:00:00+00' + interval '71 seconds'),
+  ('2026-12-24', 'Booking form: veterinarian "Other" now opens a required box for the vet''s name', timestamptz '2026-12-24 00:00:00+00' + interval '72 seconds'),
+  ('2026-12-24', 'Booking form: dog details are now required except photos, with red asterisks and a "* indicates a required field" legend', timestamptz '2026-12-24 00:00:00+00' + interval '73 seconds'),
+  ('2026-12-24', 'Booking form: Yes/No questions are now two checkboxes (aggression, health and heat sensitivity, recall, feeding)', timestamptz '2026-12-24 00:00:00+00' + interval '74 seconds')
+) as v(entry_date, text, created_at)
+where not exists (select 1 from public.change_log);

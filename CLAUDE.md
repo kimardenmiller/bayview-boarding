@@ -122,8 +122,10 @@ Kim Miller and Estee Fletter at 210 Bayview Drive, San Rafael, CA.
   Statement box, stay history as the same stay cards, signed waivers;
   Past Stays rows open it), Pricing (incl. Daycare Day Rate), Content
   (vets, packing list, About photos), Messages (footer, manager phones,
-  every template incl. Statement and Daycare Billing), Ideas, Bugs &
-  Testers. Every tab and sub-tab stays mounted (just `hidden`), so
+  every template incl. Statement and Daycare Billing), Updates (Dec 24,
+  2026 - was Ideas, Bugs & Testers: a Change Log kept in the
+  change_log table via admin-data's list/add/edit/deleteChangeLog, then
+  Ideas & Bugs, then Testers). Every tab and sub-tab stays mounted (just `hidden`), so
   unsaved edits survive switching - tests must scope queries (e.g.
   within('.past-stays-section')) since a hidden tab's text is still in
   the DOM. Code: src/AdminPanel.js (sign-in + tab shell) and src/admin/
@@ -1044,7 +1046,7 @@ visitor never reads.
 - src/aboutPhotoSrc.js — shared helper resolving an about_photos entry to a real URL, used by App.js's AboutContent and AdminPanel.js's About Photos editor
 - src/settings.js — all configurable values (rates, vets, messages, packing list)
 - src/waiver.js — full waiver text
-- src/App.test.js — 349 passing tests (TDD), Supabase mocked via src/__mocks__/supabase.js
+- src/App.test.js — 352 passing tests (TDD), Supabase mocked via src/__mocks__/supabase.js
 - src/supabase.js — creates the Supabase client from REACT_APP_SUPABASE_URL/_KEY (falling back to production's own public values) - see Staging environment above for how the staging build overrides these
 - src/index.js — app entry point; also where Google Analytics loads (production only) and staging's noindex meta tag gets injected - see SEO & Analytics above
 - supabase/functions/send-contact/index.ts — public Contact Us form handler: relays name/email-or-phone/message to Kim & Estee by SMS (reuses KIM_PHONE/ESTEE_PHONE). Deployed normally (no --no-verify-jwt) since it's called via the Supabase JS client like settings/lookup-client/submit-booking

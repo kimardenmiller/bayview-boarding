@@ -641,6 +641,39 @@ export async function handleRequest(req: Request): Promise<Response> {
       return { stayId };
     }
 
+    // Change log (Dec 24, 2026): dated notes about what changed, shown at
+    // the top of admin's Updates tab, newest first. Each action answers
+    // with the whole list, never the dogs payload.
+    if (action === "listChangeLog" || action === "addChangeLog" || action === "editChangeLog" || action === "deleteChangeLog") {
+      const { id, entryDate, text } = body as { id?: unknown; entryDate?: unknown; text?: unknown };
+      const clean = (): { entry_date: string; text: string } | string => {
+        if (typeof entryDate !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(entryDate)) return "Pick a date";
+        const t = typeof text === "string" ? text.trim() : "";
+        if (!t) return "Type what changed";
+        if (t.length > 1000) return "Keep it under 1,000 characters";
+        return { entry_date: entryDate, text: t };
+      };
+      if (action !== "listChangeLog" && action !== "addChangeLog" && (typeof id !== "string" || !id)) {
+        return json({ error: "id is required" }, 400);
+      }
+      if (action === "addChangeLog" || action === "editChangeLog") {
+        const row = clean();
+        if (typeof row === "string") return json({ error: row }, 400);
+        const { error: writeErr } = action === "addChangeLog"
+          ? await supabase.from("change_log").insert(row)
+          : await supabase.from("change_log").update({ ...row, updated_at: new Date().toISOString() }).eq("id", id as string);
+        if (writeErr) throw writeErr;
+      } else if (action === "deleteChangeLog") {
+        const { error: delErr } = await supabase.from("change_log").delete().eq("id", id as string);
+        if (delErr) throw delErr;
+      }
+      const { data: entries, error: listErr } = await supabase.from("change_log")
+        .select("id, entry_date, text, created_at")
+        .order("entry_date", { ascending: false }).order("created_at", { ascending: false });
+      if (listErr) throw listErr;
+      return json({ changeLog: entries ?? [] });
+    }
+
     // A cancelled stay's dates/cost are a closed record now, and its
     // calendar events were deleted on cancel - billStay/editStay's
     // calendar re-sync would otherwise quietly recreate them (Oct 29,

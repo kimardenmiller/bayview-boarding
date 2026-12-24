@@ -6,7 +6,7 @@ import ClientsTab from './admin/ClientsTab';
 import PricingTab from './admin/PricingTab';
 import ContentTab from './admin/ContentTab';
 import MessagesTab from './admin/MessagesTab';
-import IdeasTestersTab from './admin/IdeasTestersTab';
+import UpdatesTab from './admin/UpdatesTab';
 
 // The entire admin panel - split into its own lazy-loaded chunk (Sept
 // 30, 2026, on request - code-splitting for mobile PageSpeed), since
@@ -18,7 +18,8 @@ import IdeasTestersTab from './admin/IdeasTestersTab';
 // bookmarked ?admin URL.
 
 // Since Dec 9, 2026 the panel is tabs (src/admin/), each its own file:
-// Stays, Pricing, Content, Messages, and Ideas, Bugs & Testers. This file
+// Stays, Clients, Pricing, Content, Messages, and Updates (change log,
+// Ideas & Bugs, Testers). This file
 // is just sign-in and the tab bar.
 
 // Sign-in only. Once the password checks out, everything else runs inside
@@ -93,7 +94,7 @@ const TABS = [
   { key: 'pricing', label: 'Pricing', Component: PricingTab },
   { key: 'content', label: 'Content', Component: ContentTab },
   { key: 'messages', label: 'Messages', Component: MessagesTab },
-  { key: 'ideas', label: 'Ideas, Bugs & Testers', Component: IdeasTestersTab },
+  { key: 'updates', label: 'Updates', Component: UpdatesTab },
 ];
 
 // Every tab stays mounted (just hidden), so unsaved edits survive
@@ -133,7 +134,7 @@ function AdminTabs({ onClose }) {
               onClick={() => setTab(key)}
             >
               {label}
-              {key === 'ideas' && feedbackOpenCount > 0 && <span className="feedback-badge" style={{ marginLeft: 6 }}>{feedbackOpenCount}</span>}
+              {key === 'updates' && feedbackOpenCount > 0 && <span className="feedback-badge" style={{ marginLeft: 6 }}>{feedbackOpenCount}</span>}
             </button>
           ))}
         </div>

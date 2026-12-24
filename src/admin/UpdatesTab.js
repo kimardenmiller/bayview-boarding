@@ -1,21 +1,102 @@
-import { useState } from 'react';
-import { formatDate } from '../calc';
+import { useEffect, useState } from 'react';
+import { formatDate, todayISO } from '../calc';
 import { DEFAULT_BROADCAST_MESSAGE, FEEDBACK_STATUSES } from '../defaults';
 import { useAdminData } from './AdminData';
 
-// Ideas, Bugs & Testers tab: the "Submit Idea" queue and the tester
-// broadcast list, the two screens that used to open from buttons at the
-// bottom of the admin panel, moved here unchanged.
+// Updates tab (Dec 24, 2026 - was "Ideas, Bugs & Testers"): the change
+// log on top, then the "Submit Idea" queue and the tester broadcast list,
+// which used to open from buttons at the bottom of the admin panel.
 
 const smallBtn = { padding: '4px 10px', fontSize: '0.78rem' };
 const textInput = { flex: 1, padding: '6px 10px', border: '1.5px solid #3D3F42', borderRadius: 6, fontSize: '0.9rem' };
 
-export default function IdeasTestersTab() {
+export default function UpdatesTab() {
   return (
     <>
+      <h2 className="updates-title">Updates</h2>
+      <ChangeLog />
       <IdeasAndBugs />
       <Testers />
     </>
+  );
+}
+
+// Dated notes about what changed, newest first (Dec 24, 2026), saved in
+// Supabase's change_log table through admin-data. Shown in a fixed-height
+// box (about 20 lines) that scrolls inside itself.
+function ChangeLog() {
+  const { api } = useAdminData();
+  const [entries, setEntries] = useState(null); // null = still loading
+  const [loadError, setLoadError] = useState('');
+  const [newDate, setNewDate] = useState(todayISO());
+  const [newText, setNewText] = useState('');
+  const [editing, setEditing] = useState(null); // {id, entryDate, text}
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+
+  useEffect(() => {
+    let live = true;
+    api.admin('listChangeLog').then(({ data, error: err }) => {
+      if (!live) return;
+      if (err) setLoadError("Couldn't load the change log.");
+      else setEntries(data.changeLog || []);
+    });
+    return () => { live = false; };
+  }, [api]);
+
+  async function run(action, fields, after) {
+    setBusy(true);
+    setError('');
+    const { data, error: err } = await api.admin(action, fields);
+    setBusy(false);
+    if (err) { setError(err); return; }
+    setEntries(data.changeLog || []);
+    after?.();
+  }
+
+  const addEntry = () => run('addChangeLog', { entryDate: newDate, text: newText }, () => { setNewText(''); setNewDate(todayISO()); });
+  const saveEdit = () => run('editChangeLog', editing, () => setEditing(null));
+  // Permanent, no confirmation step - same as deleting an idea.
+  const deleteEntry = id => run('deleteChangeLog', { id });
+
+  return (
+    <div className="change-log-section">
+      <h2>Change Log</h2>
+      <div className="change-log-add">
+        <input type="date" aria-label="Change date" value={newDate} onChange={e => setNewDate(e.target.value)} style={{ ...textInput, flex: '0 0 auto' }} />
+        <textarea aria-label="What changed" rows={2} placeholder="What changed?" value={newText} onChange={e => setNewText(e.target.value)} style={{ ...textInput, width: '100%' }} />
+        <button className="btn-primary" style={smallBtn} disabled={busy || !newText.trim() || !newDate} onClick={addEntry}>Add</button>
+      </div>
+      {error && <div className="field-error">{error}</div>}
+      {loadError && <div className="field-error">{loadError}</div>}
+      <div className="change-log-box scroll-box">
+        {entries === null && !loadError && <p className="empty">Loading...</p>}
+        {entries && entries.length === 0 && <p className="empty">No entries yet.</p>}
+        {(entries || []).map(entry => (
+          <div key={entry.id} className="change-log-entry">
+            {editing?.id === entry.id ? (
+              <div className="change-log-add">
+                <input type="date" aria-label="Edit change date" value={editing.entryDate} onChange={e => setEditing({ ...editing, entryDate: e.target.value })} style={{ ...textInput, flex: '0 0 auto' }} />
+                <textarea aria-label="Edit what changed" rows={2} value={editing.text} onChange={e => setEditing({ ...editing, text: e.target.value })} style={{ ...textInput, width: '100%' }} />
+                <div style={{ display: 'flex', gap: 6 }}>
+                  <button className="btn-primary" style={smallBtn} disabled={busy || !editing.text.trim() || !editing.entryDate} onClick={saveEdit}>Save</button>
+                  <button className="btn-secondary" style={smallBtn} disabled={busy} onClick={() => setEditing(null)}>Cancel</button>
+                </div>
+              </div>
+            ) : (
+              <>
+                <span className="change-log-date">{formatDate(entry.entry_date)}</span>
+                <span className="change-log-text">{entry.text}</span>
+                <span className="change-log-actions">
+                  <button className="link-btn" disabled={busy} onClick={() => setEditing({ id: entry.id, entryDate: entry.entry_date, text: entry.text })}>Edit</button>
+                  <button className="link-btn link-btn--danger" disabled={busy} onClick={() => deleteEntry(entry.id)}>Delete</button>
+                </span>
+              </>
+            )}
+          </div>
+        ))}
+      </div>
+    </div>
   );
 }
 
@@ -48,7 +129,7 @@ function IdeasAndBugs() {
         {feedback.length} submission{feedback.length !== 1 ? 's' : ''} · {openCount} open
       </div>
       {feedback.length === 0 && <p className="empty">Nothing submitted yet.</p>}
-      <div className="stay-history">
+      <div className="stay-history ideas-box scroll-box">
         {feedback.map(f => (
           <div key={f.id} className="stay-card">
             <div className="stay-meta">{formatDate(f.created_at?.slice(0, 10))}</div>

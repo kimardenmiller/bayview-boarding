@@ -1383,3 +1383,47 @@ Deno.test('setOwnerNotes and setDogNotes save private notes and the Do not reboo
     stub.restore();
   }
 });
+
+Deno.test('change log actions add, edit, delete and list entries newest first (Dec 24, 2026)', async () => {
+  const writes: { method: string; body: unknown; search: string }[] = [];
+  const list = [{ id: 'c2', entry_date: '2026-12-24', text: 'New', created_at: 'x' }];
+  const stub = stubSupabase({
+    handle: (method, table, url, body) => {
+      if (table !== 'change_log') return undefined;
+      if (method === 'GET') {
+        writes.push({ method, body: null, search: url.search });
+        return new Response(JSON.stringify(list), { status: 200 });
+      }
+      writes.push({ method, body, search: url.search });
+      return new Response(JSON.stringify([]), { status: method === 'POST' ? 201 : 200 });
+    },
+  });
+  try {
+    const listed = await handleRequest(postRequest({ password: ADMIN_PASSWORD, action: 'listChangeLog' }));
+    assertEquals(listed.status, 200);
+    assertEquals((await listed.json()).changeLog, list);
+    assertEquals(writes[0].search.includes('order=entry_date.desc'), true);
+
+    assertEquals((await handleRequest(postRequest({ password: ADMIN_PASSWORD, action: 'addChangeLog', entryDate: '2026-12-24', text: '  Updates tab  ' }))).status, 200);
+    assertEquals(writes.find((w) => w.method === 'POST')?.body, { entry_date: '2026-12-24', text: 'Updates tab' });
+
+    assertEquals((await handleRequest(postRequest({ password: ADMIN_PASSWORD, action: 'editChangeLog', id: 'c2', entryDate: '2026-12-23', text: 'Fixed' }))).status, 200);
+    const patch = writes.find((w) => w.method === 'PATCH')!;
+    assertEquals((patch.body as { text: string }).text, 'Fixed');
+    assertEquals(patch.search.includes('id=eq.c2'), true);
+
+    assertEquals((await handleRequest(postRequest({ password: ADMIN_PASSWORD, action: 'deleteChangeLog', id: 'c2' }))).status, 200);
+    assertEquals(writes.some((w) => w.method === 'DELETE' && w.search.includes('id=eq.c2')), true);
+
+    // Bad input writes nothing.
+    const before = writes.length;
+    assertEquals((await handleRequest(postRequest({ password: ADMIN_PASSWORD, action: 'addChangeLog', entryDate: 'soon', text: 'x' }))).status, 400);
+    assertEquals((await handleRequest(postRequest({ password: ADMIN_PASSWORD, action: 'addChangeLog', entryDate: '2026-12-24', text: '   ' }))).status, 400);
+    assertEquals((await handleRequest(postRequest({ password: ADMIN_PASSWORD, action: 'deleteChangeLog' }))).status, 400);
+    assertEquals(writes.length, before);
+    // Wrong password never reaches the table.
+    assertEquals((await handleRequest(postRequest({ password: 'nope', action: 'listChangeLog' }))).status, 401);
+  } finally {
+    stub.restore();
+  }
+});

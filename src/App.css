@@ -258,3 +258,20 @@
 .yes-no input[type="checkbox"] { width: 18px; height: 18px; padding: 0; margin: 0; border: none; accent-color: #7D9B76; -webkit-appearance: checkbox; appearance: auto; }
 .required-legend--bottom { margin: 0 auto 0 0; align-self: center; }
 .continue-missing { font-size: 0.8rem; color: #DB9A6C; text-align: right; margin: 10px 0 0; }
+
+/* Updates tab (Dec 24, 2026): boxes that scroll inside themselves */
+.scroll-box { overflow-y: scroll; border: 1.5px solid #4F422B; border-radius: 8px; padding: 10px 12px; }
+.scroll-box::-webkit-scrollbar { width: 10px; }
+.scroll-box::-webkit-scrollbar-track { background: #1C1E1F; border-radius: 8px; }
+.scroll-box::-webkit-scrollbar-thumb { background: #4F422B; border-radius: 8px; }
+.change-log-box { height: 30em; font-size: 0.85rem; line-height: 1.45; }
+.ideas-box { max-height: 470px; }
+.change-log-add { display: flex; flex-wrap: wrap; gap: 8px; align-items: flex-start; margin-bottom: 10px; }
+.change-log-entry { display: flex; flex-wrap: wrap; gap: 4px 10px; padding: 6px 0; border-bottom: 1px solid #342A19; }
+.change-log-entry:last-child { border-bottom: none; }
+.change-log-date { color: #938A7E; white-space: nowrap; }
+.change-log-text { flex: 1 1 260px; color: #C3BFBB; }
+.change-log-actions { display: flex; gap: 10px; }
+.link-btn { background: none; border: none; padding: 0; color: #7D9B76; font-size: 0.78rem; cursor: pointer; }
+.link-btn--danger { color: #C0392B; }
+.updates-title { font-size: 1.05rem; color: #A3B5C5; margin-bottom: 12px; }

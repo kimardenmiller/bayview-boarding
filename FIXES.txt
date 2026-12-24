@@ -92,6 +92,13 @@ DEFERRED (revisit only if it actually blocks something)
 
 COMPLETED
 ---------
+- Dec 24, 2026 (v1.64.0): Admin "Updates" tab (on request) replaces
+  "Ideas, Bugs & Testers": Change Log on top (new change_log table,
+  admin-data list/add/edit/delete actions, a ~20-line box that scrolls
+  inside itself), then Ideas & Bugs (now in a box showing ~3 at a time),
+  then Testers (unchanged). Seeded with 75 entries: 68 written from the
+  git log (real commit dates, related commits grouped, docs/tests/
+  behind-the-scenes work left out) plus the 7 Dec 24 changes.
 - Dec 24, 2026 (v1.63.0): Booking form round 2 (on request). The dog
   list starts empty ("+ Add your first dog"); a new dog is a draft until
   Done, and Back to Dogs drops it, so no blank "Needs updating" row is
