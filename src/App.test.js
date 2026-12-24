@@ -1,7 +1,7 @@
 import { render, screen, fireEvent, waitFor, within, act } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import App from './App';
-import { formatDate, calcAge, calcCost, calcCostBreakdown, formatCostBreakdownText, isHolidayNight, getHolidayWindows, todayISO, formatMoney, isoFromLocalDate, formatTime12h, groupPortalStays, formatCancellationPolicy, policyCancellationFee, buildStatement, formatShortDate, calcDaycareCost, formatDaycareBreakdownText, dogAnswerLines, extraChargeLine, stayNights } from './calc';
+import { formatDate, calcAge, calcCost, calcCostBreakdown, formatCostBreakdownText, isHolidayNight, getHolidayWindows, todayISO, formatMoney, isoFromLocalDate, formatTime12h, groupPortalStays, formatCancellationPolicy, policyCancellationFee, buildStatement, formatShortDate, calcDaycareCost, formatDaycareBreakdownText, dogAnswerLines, extraChargeLine, stayNights, meetGreetErrors, MEET_GREET_TOO_LATE, MEET_GREET_PAST } from './calc';
 import { supabase } from './supabase';
 import { SETTINGS } from './settings';
 
@@ -208,7 +208,7 @@ async function fillStep1(phone = '4155550100', name = 'Kim Miller', email = 'kim
   await userEvent.type(screen.getByPlaceholderText('Jane Smith'), name);
   await userEvent.type(screen.getByPlaceholderText('jane@email.com'), email);
   fireEvent.change(screen.getByDisplayValue('Select a Vet'), { target: { value: 'Marin Pet Hospital — (415) 479-8387' } });
-  fireEvent.click(screen.getByText('Edit'));
+  fireEvent.click(screen.getByText('+ Add your first dog'));
   await fillDogPage();
   for (let i = 1; i < numberOfDogs; i++) {
     fireEvent.click(screen.getByText('+ Add Dog'));
@@ -280,6 +280,23 @@ async function fillStep3() {
   const timeInputs = document.querySelectorAll('input[type="time"]');
   fireEvent.change(timeInputs[0], { target: { value: '09:00' } });
   fireEvent.change(timeInputs[1], { target: { value: '09:00' } });
+  fireEvent.click(screen.getByText('Continue'));
+  await screen.findByText('Boarding Agreement');
+}
+
+// For meet-and-greet tests (Dec 24, 2026): check-in 6 days out, so a meet
+// and greet 2 days out is comfortably more than 24 hours before it.
+const MEET_DATE_ISO = isoFromLocalDate(new Date(Date.now() + 2 * 24 * 60 * 60 * 1000));
+const FAR_CHECK_IN_ISO = isoFromLocalDate(new Date(Date.now() + 6 * 24 * 60 * 60 * 1000));
+const FAR_CHECK_OUT_ISO = isoFromLocalDate(new Date(Date.now() + 8 * 24 * 60 * 60 * 1000));
+function setStayDates(checkIn, checkOut, dropTime = '09:00', pickupTime = '09:00') {
+  fireEvent.change(screen.getByLabelText('Check-in Date'), { target: { value: checkIn } });
+  fireEvent.change(screen.getByLabelText('Check-out Date'), { target: { value: checkOut } });
+  fireEvent.change(screen.getByLabelText('Drop-off Time'), { target: { value: dropTime } });
+  fireEvent.change(screen.getByLabelText('Pick-up Time'), { target: { value: pickupTime } });
+}
+async function fillDatesFarOut() {
+  setStayDates(FAR_CHECK_IN_ISO, FAR_CHECK_OUT_ISO);
   fireEvent.click(screen.getByText('Continue'));
   await screen.findByText('Boarding Agreement');
 }
@@ -1365,8 +1382,8 @@ describe('Step 1 — Owner Info', () => {
     await userEvent.type(screen.getByPlaceholderText('jane@email.com'), 'kim@test.com');
     expect(button).toBeDisabled(); // vet still unset
     fireEvent.change(screen.getByDisplayValue('Select a Vet'), { target: { value: 'Marin Pet Hospital — (415) 479-8387' } });
-    expect(button).toBeDisabled(); // owner fields alone aren't enough - the default dog still needs its own profile
-    fireEvent.click(screen.getByText('Edit'));
+    expect(button).toBeDisabled(); // owner fields alone aren't enough - at least one finished dog is needed
+    fireEvent.click(screen.getByText('+ Add your first dog'));
     await fillDogPage();
     expect(screen.getByText('Continue')).not.toBeDisabled();
   });
@@ -1386,80 +1403,96 @@ describe('Step 1 — Owner Info', () => {
     expect(screen.getByDisplayValue('Select a Vet')).toBeInTheDocument();
   });
 
-  test('starts with exactly one dog, labeled "Dog 1" until named, with an Edit button but no Delete button, and no discount note', async () => {
+  test('a new owner starts with no dogs - just "+ Add your first dog", no blank Dog 1 row (Dec 24, 2026)', async () => {
     await goToOwnerStep();
-    expect(screen.getByText('Dog 1')).toBeInTheDocument();
-    expect(screen.queryByText('Dog 2')).not.toBeInTheDocument();
-    expect(screen.getByText('Edit')).toBeInTheDocument();
-    expect(screen.queryByText('Delete')).not.toBeInTheDocument(); // can't delete the only dog
+    expect(screen.getByText('+ Add your first dog')).toBeInTheDocument();
+    expect(screen.queryByText('Dog 1')).not.toBeInTheDocument();
+    expect(screen.queryByText('Edit')).not.toBeInTheDocument();
+    expect(screen.queryByText('Needs updating')).not.toBeInTheDocument();
     expect(screen.queryByText(/off each additional dog/)).not.toBeInTheDocument();
   });
 
-  test('shows "Needs updating" for an incomplete dog, clearing once its profile is filled in', async () => {
+  test('"+ Add your first dog" opens a blank Dog 1 page', async () => {
     await goToOwnerStep();
-    expect(screen.getByText('Needs updating')).toBeInTheDocument();
-    fireEvent.click(screen.getByText('Edit'));
-    await fillDogPage();
-    expect(screen.queryByText('Needs updating')).not.toBeInTheDocument();
-  });
-
-  test('"+ Add Dog" opens the new dog\'s own edit page directly', async () => {
-    await goToOwnerStep();
-    fireEvent.click(screen.getByText('+ Add Dog'));
-    expect(await screen.findByText('Dog 2')).toBeInTheDocument(); // the new dog's edit-page title
+    fireEvent.click(screen.getByText('+ Add your first dog'));
+    expect(await screen.findByText('Dog 1')).toBeInTheDocument();
     expect(screen.getByPlaceholderText('e.g., Buddy')).toHaveValue('');
   });
 
-  test('back on the owner page, a 2nd dog gets its own row with a Delete button, and the discount note appears', async () => {
+  test('closing a new dog early leaves no row behind', async () => {
     await goToOwnerStep();
-    fireEvent.click(screen.getByText('+ Add Dog'));
-    await screen.findByText('Dog 2');
+    fireEvent.click(screen.getByText('+ Add your first dog'));
+    await userEvent.type(screen.getByPlaceholderText('e.g., Buddy'), 'Rex');
     fireEvent.click(screen.getByText('← Back to Dogs'));
     await screen.findByText('Owner Information');
-    expect(screen.getByText('Dog 1')).toBeInTheDocument();
-    expect(screen.getByText('Dog 2')).toBeInTheDocument();
+    expect(screen.queryByText('Rex')).not.toBeInTheDocument();
+    expect(screen.queryByText('Needs updating')).not.toBeInTheDocument();
+    expect(screen.getByText('+ Add your first dog')).toBeInTheDocument();
+  });
+
+  test('a finished dog appears by name; a 2nd dog gets its own row, both deletable, with the discount note', async () => {
+    await goToOwnerStep();
+    fireEvent.click(screen.getByText('+ Add your first dog'));
+    await fillDogPage({ name: 'Rex' });
+    expect(screen.getByText('Rex')).toBeInTheDocument();
+    expect(screen.queryByText('Needs updating')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByText('+ Add Dog'));
+    expect(await screen.findByText('Dog 2')).toBeInTheDocument(); // the new dog's page title
+    await fillDogPage({ name: 'Bella' });
+    expect(screen.getByText('Bella')).toBeInTheDocument();
     expect(screen.getAllByText('Delete')).toHaveLength(2);
     expect(screen.getByText(/10% off each additional dog/)).toBeInTheDocument();
   });
 
-  test('a named dog shows its real name instead of "Dog N" on the owner page\'s list', async () => {
+  test('Delete removes a dog; deleting the last one brings back "+ Add your first dog"', async () => {
     await goToOwnerStep();
-    fireEvent.click(screen.getByText('Edit'));
-    await userEvent.type(screen.getByPlaceholderText('e.g., Buddy'), 'Rex');
-    fireEvent.click(screen.getByText('← Back to Dogs'));
-    await screen.findByText('Owner Information');
-    expect(screen.getByText('Rex')).toBeInTheDocument();
-    expect(screen.queryByText('Dog 1')).not.toBeInTheDocument();
-  });
-
-  test('Delete removes a dog from the list, hiding Delete again once only one is left', async () => {
-    await goToOwnerStep();
+    fireEvent.click(screen.getByText('+ Add your first dog'));
+    await fillDogPage({ name: 'Rex' });
     fireEvent.click(screen.getByText('+ Add Dog'));
-    await screen.findByText('Dog 2');
-    fireEvent.click(screen.getByText('← Back to Dogs'));
-    await screen.findByText('Owner Information');
+    await fillDogPage({ name: 'Bella' });
     fireEvent.click(screen.getAllByText('Delete')[0]);
-    expect(screen.queryByText('Dog 2')).not.toBeInTheDocument();
-    expect(screen.getByText('Dog 1')).toBeInTheDocument();
-    expect(screen.queryByText('Delete')).not.toBeInTheDocument();
+    expect(screen.queryByText('Rex')).not.toBeInTheDocument();
+    expect(screen.getByText('Bella')).toBeInTheDocument();
     expect(screen.queryByText(/off each additional dog/)).not.toBeInTheDocument();
+    fireEvent.click(screen.getByText('Delete'));
+    expect(screen.getByText('+ Add your first dog')).toBeInTheDocument();
   });
 
-  test('adding several dogs lists each one and lets any of them be deleted independently', async () => {
+  test('a disabled Continue says what is missing', async () => {
     await goToOwnerStep();
-    fireEvent.click(screen.getByText('+ Add Dog'));
-    await screen.findByText('Dog 2');
-    fireEvent.click(screen.getByText('← Back to Dogs'));
+    expect(screen.getByText(/Add your phone number\. Add your full name\. Add your email address\. Choose your veterinarian\. Add at least one dog\./)).toBeInTheDocument();
+    await userEvent.type(screen.getByPlaceholderText('(415) 555-0100'), '4155550100');
+    await userEvent.type(screen.getByPlaceholderText('Jane Smith'), 'Kim Miller');
+    await userEvent.type(screen.getByPlaceholderText('jane@email.com'), 'kim@test.com');
+    fireEvent.change(screen.getByDisplayValue('Select a Vet'), { target: { value: 'Marin Pet Hospital — (415) 479-8387' } });
+    expect(screen.getByText('Add at least one dog.')).toBeInTheDocument();
+    fireEvent.click(screen.getByText('+ Add your first dog'));
+    await fillDogPage({ name: 'Rex' });
+    expect(screen.queryByText(/Add at least one dog/)).not.toBeInTheDocument();
+    expect(screen.getByText('Continue')).not.toBeDisabled();
+  });
+
+  test("a returning owner's looked-up dog shows, marked Needs updating until its profile is finished", async () => {
+    mockInvokeDefaults({
+      'lookup-client': async () => ({
+        data: { found: true, client: { owner_name: 'Found Person', owner_email: 'found@test.com', vet_name: 'Marin Pet Hospital — (415) 479-8387', dogs: [{ dog_name: 'Buddy', dog_breed: 'Beagle', dog_dob: '2019-05-01', spay_neuter: 'yes' }] } },
+        error: null,
+      }),
+    });
+    await goToOwnerStep();
+    await userEvent.type(screen.getByPlaceholderText('(415) 555-0100'), '4155550100');
+    fireEvent.click(screen.getByText('Look up'));
+    await screen.findByText(/Info found/);
+    expect(screen.getByText('Buddy')).toBeInTheDocument();
+    expect(screen.getByText('Needs updating')).toBeInTheDocument();
+    expect(screen.getByText("Finish Buddy's profile.")).toBeInTheDocument();
+    expect(screen.getByText('+ Add Dog')).toBeInTheDocument();
+    fireEvent.click(screen.getByText('Edit'));
+    answerDogQuestions();
+    fireEvent.click(screen.getByText('Done'));
     await screen.findByText('Owner Information');
-    fireEvent.click(screen.getByText('+ Add Dog'));
-    await screen.findByText('Dog 3');
-    fireEvent.click(screen.getByText('← Back to Dogs'));
-    await screen.findByText('Owner Information');
-    expect(screen.getByText('Dog 3')).toBeInTheDocument();
-    fireEvent.click(screen.getAllByText('Delete')[1]); // remove the middle one
-    expect(screen.getByText('Dog 1')).toBeInTheDocument();
-    expect(screen.getByText('Dog 2')).toBeInTheDocument();
-    expect(screen.queryByText('Dog 3')).not.toBeInTheDocument(); // re-labeled by position, not identity
+    expect(screen.queryByText('Needs updating')).not.toBeInTheDocument();
+    expect(screen.getByText('Continue')).not.toBeDisabled();
   });
 
   test('looks up a returning client by phone and autofills name/email', async () => {
@@ -1582,8 +1615,8 @@ describe('Step 1 — Owner Info', () => {
     expect(screen.getByPlaceholderText('Jane Smith')).toHaveValue('');
     expect(screen.getByPlaceholderText('jane@email.com')).toHaveValue('');
     expect(screen.getByDisplayValue('Select a Vet')).toBeInTheDocument();
-    expect(screen.getByText('Dog 1')).toBeInTheDocument(); // still just 1 - an empty lookup doesn't touch the count
-    expect(screen.queryByText('Dog 2')).not.toBeInTheDocument();
+    expect(screen.getByText('+ Add your first dog')).toBeInTheDocument(); // an empty lookup adds no dogs
+    expect(screen.queryByText('Dog 1')).not.toBeInTheDocument();
   });
 });
 
@@ -1594,7 +1627,7 @@ describe('Step 1 — Owner Info', () => {
 describe('Dog pages', () => {
   test('Done is disabled on an empty dog page, and does nothing if clicked anyway', async () => {
     await goToOwnerStep();
-    fireEvent.click(screen.getByText('Edit'));
+    fireEvent.click(screen.getByText('+ Add your first dog'));
     const button = screen.getByText('Done');
     expect(button).toBeDisabled();
     fireEvent.click(button);
@@ -1603,7 +1636,7 @@ describe('Dog pages', () => {
 
   test('Done only enables once every field - including aggression and health - is answered', async () => {
     await goToOwnerStep();
-    fireEvent.click(screen.getByText('Edit'));
+    fireEvent.click(screen.getByText('+ Add your first dog'));
     const button = screen.getByText('Done');
     await userEvent.type(screen.getByPlaceholderText('e.g., Buddy'), 'Rex');
     await userEvent.type(screen.getByPlaceholderText('e.g., Golden Retriever'), 'Labrador');
@@ -1618,7 +1651,7 @@ describe('Dog pages', () => {
 
   test('a Yes on aggression or health keeps Done disabled until it is described (Dec 23, 2026)', async () => {
     await goToOwnerStep();
-    fireEvent.click(screen.getByText('Edit'));
+    fireEvent.click(screen.getByText('+ Add your first dog'));
     await userEvent.type(screen.getByPlaceholderText('e.g., Buddy'), 'Rex');
     await userEvent.type(screen.getByPlaceholderText('e.g., Golden Retriever'), 'Labrador');
     fireEvent.change(document.querySelector('input[type="date"]'), { target: { value: '2020-01-01' } });
@@ -1631,7 +1664,7 @@ describe('Dog pages', () => {
 
   test('calculates age from DOB', async () => {
     await goToOwnerStep();
-    fireEvent.click(screen.getByText('Edit'));
+    fireEvent.click(screen.getByText('+ Add your first dog'));
     const dobInput = document.querySelector('input[type="date"]');
     fireEvent.change(dobInput, { target: { value: isoMonthsAgo(36) } });
     expect(await screen.findByText('Age: 3 years')).toBeInTheDocument();
@@ -1639,7 +1672,7 @@ describe('Dog pages', () => {
 
   test('reveals the aggression detail field when "Yes" is selected, and accepts text', async () => {
     await goToOwnerStep();
-    fireEvent.click(screen.getByText('Edit'));
+    fireEvent.click(screen.getByText('+ Add your first dog'));
     pickYesNo('Aggression history', 'yes');
     const detail = await screen.findByPlaceholderText(/known triggers/);
     await userEvent.type(detail, 'Growls at squirrels');
@@ -1648,7 +1681,7 @@ describe('Dog pages', () => {
 
   test('reveals the health detail field when "Yes" is selected, and accepts text', async () => {
     await goToOwnerStep();
-    fireEvent.click(screen.getByText('Edit'));
+    fireEvent.click(screen.getByText('+ Add your first dog'));
     pickYesNo('Health conditions', 'yes');
     const detail = await screen.findByPlaceholderText(/conditions, limitations/);
     await userEvent.type(detail, 'Mild arthritis');
@@ -1657,14 +1690,14 @@ describe('Dog pages', () => {
 
   test('photos are optional - Done still enables with every other required field answered and no photo picked (Sept 21, 2026)', async () => {
     await goToOwnerStep();
-    fireEvent.click(screen.getByText('Edit'));
+    fireEvent.click(screen.getByText('+ Add your first dog'));
     await fillDogPage({ name: 'Rex', breed: 'Labrador' });
     expect(await screen.findByText('Owner Information')).toBeInTheDocument(); // fillDogPage's own Done click already succeeded
   });
 
   test('picking multiple photos at once shows an immediate local preview for each and uploads each one', async () => {
     await goToOwnerStep();
-    fireEvent.click(screen.getByText('Edit'));
+    fireEvent.click(screen.getByText('+ Add your first dog'));
     const file1 = new File(['a'], 'rex1.jpg', { type: 'image/jpeg' });
     const file2 = new File(['b'], 'rex2.jpg', { type: 'image/jpeg' });
     await userEvent.upload(screen.getByLabelText('Photos (optional)'), [file1, file2]);
@@ -1682,7 +1715,7 @@ describe('Dog pages', () => {
 
   test('a photo can be removed from the list before submitting', async () => {
     await goToOwnerStep();
-    fireEvent.click(screen.getByText('Edit'));
+    fireEvent.click(screen.getByText('+ Add your first dog'));
     const file = new File(['a'], 'rex.jpg', { type: 'image/jpeg' });
     await userEvent.upload(screen.getByLabelText('Photos (optional)'), file);
     await screen.findByAltText(/ #\d+$/);
@@ -1694,7 +1727,7 @@ describe('Dog pages', () => {
   test('shows an error but does not block Done if a photo upload fails', async () => {
     mockInvokeDefaults({ 'dog-photos': async () => ({ data: null, error: { message: 'Upload failed' } }) });
     await goToOwnerStep();
-    fireEvent.click(screen.getByText('Edit'));
+    fireEvent.click(screen.getByText('+ Add your first dog'));
     const file = new File(['x'], 'rex.jpg', { type: 'image/jpeg' });
     await userEvent.upload(screen.getByLabelText('Photos (optional)'), file);
 
@@ -1706,7 +1739,7 @@ describe('Dog pages', () => {
   test('← Back to Dogs returns to the owner page with owner info preserved', async () => {
     await goToOwnerStep();
     await userEvent.type(screen.getByPlaceholderText('Jane Smith'), 'Kim Miller');
-    fireEvent.click(screen.getByText('Edit'));
+    fireEvent.click(screen.getByText('+ Add your first dog'));
     fireEvent.click(screen.getByText('← Back to Dogs'));
     expect(await screen.findByText('Owner Information')).toBeInTheDocument();
     expect(screen.getByPlaceholderText('Jane Smith')).toHaveValue('Kim Miller');
@@ -1714,7 +1747,7 @@ describe('Dog pages', () => {
 
   test('a 2nd dog added via "+ Add Dog" gets its own blank page, titled "Dog 2" - dog 1\'s data is untouched', async () => {
     await goToOwnerStep();
-    fireEvent.click(screen.getByText('Edit'));
+    fireEvent.click(screen.getByText('+ Add your first dog'));
     await fillDogPage({ name: 'Rex', breed: 'Labrador' });
     fireEvent.click(screen.getByText('+ Add Dog'));
     expect(await screen.findByText('Dog 2')).toBeInTheDocument();
@@ -1726,7 +1759,7 @@ describe('Dog pages', () => {
 
   test('re-opening Edit on a dog shows its previously entered data preserved', async () => {
     await goToOwnerStep();
-    fireEvent.click(screen.getByText('Edit'));
+    fireEvent.click(screen.getByText('+ Add your first dog'));
     await fillDogPage({ name: 'Rex', breed: 'Labrador' });
     fireEvent.click(screen.getByText('Edit'));
     await screen.findByText('Dog 1');
@@ -1911,7 +1944,7 @@ describe('Step 3 — Stay Dates', () => {
     await userEvent.type(screen.getByPlaceholderText('jane@email.com'), 'kim@test.com');
     fireEvent.change(screen.getByDisplayValue('Select a Vet'), { target: { value: 'Marin Pet Hospital — (415) 479-8387' } });
 
-    fireEvent.click(screen.getByText('Edit'));
+    fireEvent.click(screen.getByText('+ Add your first dog'));
     await fillDogPage({ name: 'Rex', breed: 'Labrador', dob: '2020-01-01' });
     fireEvent.click(screen.getByText('+ Add Dog'));
     await screen.findByText('Dog 2');
@@ -2020,7 +2053,7 @@ describe('Step 5 — Signature', () => {
     await userEvent.type(screen.getByPlaceholderText('Jane Smith'), 'Kim Miller');
     await userEvent.type(screen.getByPlaceholderText('jane@email.com'), 'kim@test.com');
     fireEvent.change(screen.getByDisplayValue('Select a Vet'), { target: { value: 'Marin Pet Hospital — (415) 479-8387' } });
-    fireEvent.click(screen.getByText('Edit'));
+    fireEvent.click(screen.getByText('+ Add your first dog'));
     const file1 = new File(['x'], 'rex1.jpg', { type: 'image/jpeg' });
     const file2 = new File(['y'], 'rex2.jpg', { type: 'image/jpeg' });
     await userEvent.upload(screen.getByLabelText('Photos (optional)'), [file1, file2]);
@@ -2128,7 +2161,7 @@ describe('Step 5 — Signature', () => {
     await userEvent.type(screen.getByPlaceholderText('jane@email.com'), 'kim@test.com');
     fireEvent.change(screen.getByDisplayValue('Select a Vet'), { target: { value: 'Marin Pet Hospital — (415) 479-8387' } });
 
-    fireEvent.click(screen.getByText('Edit'));
+    fireEvent.click(screen.getByText('+ Add your first dog'));
     await fillDogPage({ name: 'Rex', breed: 'Labrador', dob: '2020-01-01' });
     fireEvent.click(screen.getByText('+ Add Dog'));
     await screen.findByText('Dog 2');
@@ -2156,7 +2189,7 @@ describe('Step 5 — Signature', () => {
 describe('Behaviors, recall, feeding and meet and greet (Dec 23, 2026)', () => {
   async function openDogPage() {
     await goToOwnerStep();
-    fireEvent.click(screen.getByText('Edit'));
+    fireEvent.click(screen.getByText('+ Add your first dog'));
     await userEvent.type(screen.getByPlaceholderText('e.g., Buddy'), 'Rex');
     await userEvent.type(screen.getByPlaceholderText('e.g., Golden Retriever'), 'Labrador');
     fireEvent.change(document.querySelector('input[type="date"]'), { target: { value: '2020-01-01' } });
@@ -2201,7 +2234,7 @@ describe('Behaviors, recall, feeding and meet and greet (Dec 23, 2026)', () => {
     await userEvent.type(screen.getByPlaceholderText('Jane Smith'), 'Kim Miller');
     await userEvent.type(screen.getByPlaceholderText('jane@email.com'), 'kim@test.com');
     fireEvent.change(screen.getByDisplayValue('Select a Vet'), { target: { value: 'Marin Pet Hospital — (415) 479-8387' } });
-    fireEvent.click(screen.getByText('Edit'));
+    fireEvent.click(screen.getByText('+ Add your first dog'));
     await userEvent.type(screen.getByPlaceholderText('e.g., Buddy'), 'Rex');
     await userEvent.type(screen.getByPlaceholderText('e.g., Golden Retriever'), 'Labrador');
     fireEvent.change(document.querySelector('input[type="date"]'), { target: { value: '2020-01-01' } });
@@ -2212,9 +2245,9 @@ describe('Behaviors, recall, feeding and meet and greet (Dec 23, 2026)', () => {
     fireEvent.click(screen.getByText('Continue'));
     await screen.findByText('Stay Dates');
     expect(screen.getByText('Notes (medications, special instructions)')).toBeInTheDocument();
-    fireEvent.change(await screen.findByLabelText('First choice date'), { target: { value: STAY_CHECK_IN_ISO } });
+    fireEvent.change(await screen.findByLabelText('First choice date'), { target: { value: MEET_DATE_ISO } });
     fireEvent.change(screen.getByLabelText('First choice time'), { target: { value: '17:30' } });
-    await fillStep3();
+    await fillDatesFarOut();
     await fillStep4();
     fireEvent.click(screen.getByRole('checkbox'));
     await userEvent.type(screen.getByPlaceholderText('Kim Miller'), 'Kim Miller');
@@ -2225,7 +2258,7 @@ describe('Behaviors, recall, feeding and meet and greet (Dec 23, 2026)', () => {
     expect(body.dogs[0]).toEqual(expect.objectContaining({
       behaviors: 'Slips out the gate', recall: 'no', eatsExtras: 'yes', feedingDetail: 'Chicken topper',
     }));
-    expect(body.meetGreetOptions).toEqual([{ date: STAY_CHECK_IN_ISO, time: '17:30' }]);
+    expect(body.meetGreetOptions).toEqual([{ date: MEET_DATE_ISO, time: '17:30' }]);
   });
 
   test('a returning owner is not asked for a meet and greet', async () => {
@@ -5052,7 +5085,7 @@ describe('Owner screen and dog fields round (Dec 24, 2026)', () => {
     const phoneLabel = screen.getByText('Phone Number');
     expect(phoneLabel.querySelector('.required-mark')).not.toBeNull();
     expect(screen.getByText('Email Address').querySelector('.required-mark')).not.toBeNull();
-    fireEvent.click(screen.getByText('Edit'));
+    fireEvent.click(screen.getByText('+ Add your first dog'));
     expect(screen.getByText(/indicates a required field/)).toBeInTheDocument();
     expect(screen.getByText('Breed').querySelector('.required-mark')).not.toBeNull();
     expect(screen.getByText('Photos (optional)').querySelector('.required-mark')).toBeNull();
@@ -5060,7 +5093,7 @@ describe('Owner screen and dog fields round (Dec 24, 2026)', () => {
 
   test('the dog placeholders read "e.g., ..." and the recall box has its example', async () => {
     await goToOwnerStep();
-    fireEvent.click(screen.getByText('Edit'));
+    fireEvent.click(screen.getByText('+ Add your first dog'));
     expect(screen.getByPlaceholderText('e.g., Buddy')).toBeInTheDocument();
     expect(screen.getByPlaceholderText('e.g., Golden Retriever')).toBeInTheDocument();
     expect(screen.getByLabelText('Recall details')).toHaveAttribute('placeholder', 'e.g., Comes right away at home, but not around squirrels or other dogs. Knows sit, stay, down, and leave it.');
@@ -5068,7 +5101,7 @@ describe('Owner screen and dog fields round (Dec 24, 2026)', () => {
 
   test('Yes and No are checkboxes that uncheck each other', async () => {
     await goToOwnerStep();
-    fireEvent.click(screen.getByText('Edit'));
+    fireEvent.click(screen.getByText('+ Add your first dog'));
     for (const group of ['Aggression history', 'Health conditions', 'Recall', 'Feeding extras']) {
       const g = screen.getByRole('group', { name: group });
       const yes = within(g).getByLabelText('Yes');
@@ -5085,7 +5118,7 @@ describe('Owner screen and dog fields round (Dec 24, 2026)', () => {
 
   test('recall details are required, and the feeding routine is required after a Yes', async () => {
     await goToOwnerStep();
-    fireEvent.click(screen.getByText('Edit'));
+    fireEvent.click(screen.getByText('+ Add your first dog'));
     await userEvent.type(screen.getByPlaceholderText('e.g., Buddy'), 'Rex');
     await userEvent.type(screen.getByPlaceholderText('e.g., Golden Retriever'), 'Labrador');
     fireEvent.change(document.querySelector('input[type="date"]'), { target: { value: '2020-01-01' } });
@@ -5108,7 +5141,7 @@ describe('Owner screen and dog fields round (Dec 24, 2026)', () => {
     fireEvent.change(screen.getByLabelText('Veterinarian'), { target: { value: 'Other — see notes' } });
     const vetBox = screen.getByLabelText("Your vet's name");
     expect(screen.getByText("Your vet's name").querySelector('.required-mark')).not.toBeNull();
-    fireEvent.click(screen.getByText('Edit'));
+    fireEvent.click(screen.getByText('+ Add your first dog'));
     await fillDogPage();
     expect(screen.getByText('Continue')).toBeDisabled(); // vet name still blank
     fireEvent.change(screen.getByLabelText("Your vet's name"), { target: { value: 'Dr. Lee, Novato' } });
@@ -5130,5 +5163,72 @@ describe('Owner screen and dog fields round (Dec 24, 2026)', () => {
     const tick = 'Please make sure {dogName} is current on flea and tick prevention. Ticks are heavy on our trails during the rainy season. A tick collar can be a helpful extra layer, and your vet can recommend one.';
     expect(SETTINGS.SMS_CONFIRMATION).toContain(`{extraChargesNote} ${tick} — Kim & Estee`);
     expect(SETTINGS.SMS_REMINDER).toContain(`{packingList}\n${tick}\nSee you then!`);
+  });
+});
+
+// ── Dog list, meet-and-greet timing, legends on later screens (Dec 24, 2026 (2)) ──
+describe('meet-and-greet timing and the remaining legends (Dec 24, 2026)', () => {
+  const at = (iso, hhmm) => { const [y, m, d] = iso.split('-').map(Number); const [h, mi] = hhmm.split(':').map(Number); return new Date(y, m - 1, d, h, mi); };
+
+  test('meetGreetErrors: optional, future only, and at least 24 hours before check-in + drop-off', () => {
+    const now = at('2027-03-01', '12:00');
+    const checkIn = '2027-03-05';
+    expect(meetGreetErrors([{ date: '', time: '' }, { date: '', time: '' }], checkIn, '09:00', now)).toEqual(['', '']);
+    expect(meetGreetErrors([{ date: '2027-03-04', time: '09:00' }], checkIn, '09:00', now)).toEqual(['']); // exactly 24h is fine
+    expect(meetGreetErrors([{ date: '2027-03-04', time: '09:01' }], checkIn, '09:00', now)).toEqual([MEET_GREET_TOO_LATE]);
+    expect(meetGreetErrors([{ date: '2027-03-01', time: '11:00' }], checkIn, '09:00', now)).toEqual([MEET_GREET_PAST]);
+    expect(meetGreetErrors([{ date: '2027-02-28', time: '' }], checkIn, '09:00', now)).toEqual([MEET_GREET_PAST]);
+    expect(meetGreetErrors([{ date: '2027-03-04', time: '' }], checkIn, '09:00', now)).toEqual([MEET_GREET_TOO_LATE]); // no time = judged at 11:59 PM
+    expect(meetGreetErrors([{ date: '2027-03-03', time: '' }], checkIn, '09:00', now)).toEqual(['']);
+    expect(meetGreetErrors([{ date: '2027-03-04', time: '20:00' }], checkIn, '', now)).toEqual(['']); // waits for a drop-off time
+  });
+
+  async function toStayDatesAsNewOwner() {
+    await fillStep1();
+    await screen.findByLabelText('First choice date');
+  }
+
+  test('a meet and greet too close to check-in shows a message beside it and blocks Continue, re-checking when check-in changes', async () => {
+    await toStayDatesAsNewOwner();
+    setStayDates(FAR_CHECK_IN_ISO, FAR_CHECK_OUT_ISO);
+    expect(screen.getByText('Continue')).not.toBeDisabled();
+    fireEvent.change(screen.getByLabelText('Second choice date'), { target: { value: MEET_DATE_ISO } });
+    fireEvent.change(screen.getByLabelText('Second choice time'), { target: { value: '10:00' } });
+    expect(screen.queryByText(MEET_GREET_TOO_LATE)).not.toBeInTheDocument();
+    // Move check-in to the day after the meet and greet: now too late.
+    const dayAfter = isoFromLocalDate(new Date(Date.now() + 3 * 24 * 60 * 60 * 1000));
+    fireEvent.change(screen.getByLabelText('Check-in Date'), { target: { value: dayAfter } });
+    expect(screen.getByText(MEET_GREET_TOO_LATE)).toBeInTheDocument();
+    expect(screen.getByText('Continue')).toBeDisabled();
+    // Back out to 6 days: fine again.
+    fireEvent.change(screen.getByLabelText('Check-in Date'), { target: { value: FAR_CHECK_IN_ISO } });
+    expect(screen.queryByText(MEET_GREET_TOO_LATE)).not.toBeInTheDocument();
+    expect(screen.getByText('Continue')).not.toBeDisabled();
+  });
+
+  test('a meet and greet in the past is not allowed', async () => {
+    await toStayDatesAsNewOwner();
+    setStayDates(FAR_CHECK_IN_ISO, FAR_CHECK_OUT_ISO);
+    const yesterday = isoFromLocalDate(new Date(Date.now() - 24 * 60 * 60 * 1000));
+    fireEvent.change(screen.getByLabelText('First choice date'), { target: { value: yesterday } });
+    expect(screen.getByText(MEET_GREET_PAST)).toBeInTheDocument();
+    expect(screen.getByText('Continue')).toBeDisabled();
+  });
+
+  test('Stay Dates, Boarding Agreement and Sign each show the legend; required fields get asterisks; Sign repeats it by Submit', async () => {
+    await toStayDatesAsNewOwner();
+    expect(screen.getByText(/indicates a required field/)).toBeInTheDocument();
+    for (const label of ['Check-in Date', 'Check-out Date', 'Drop-off Time', 'Pick-up Time']) {
+      expect(screen.getByText(label).querySelector('.required-mark')).not.toBeNull();
+    }
+    expect(screen.getByText('Notes (medications, special instructions)').querySelector('.required-mark')).toBeNull();
+    expect(screen.getByText('First choice date').querySelector('.required-mark')).toBeNull();
+    await fillDatesFarOut();
+    expect(screen.getByText(/indicates a required field/)).toBeInTheDocument();
+    await fillStep4();
+    expect(screen.getAllByText(/indicates a required field/)).toHaveLength(2);
+    expect(document.querySelector('.step-actions .required-legend--bottom')).not.toBeNull();
+    expect(screen.getByText(/I have read the Bayview Boarding agreement/).querySelector('.required-mark')).not.toBeNull();
+    expect(screen.getByText(/Electronic Signature/).querySelector('.required-mark')).not.toBeNull();
   });
 });

@@ -1,9 +1,9 @@
 import { useState } from 'react';
 import { supabase } from './supabase';
 import { WAIVER_SECTIONS } from './waiver';
-import { formatDate, todayISO, calcCostBreakdown, formatMoney, emptyDog, dogIsComplete, dogProfileErrors, vetDropdownOptions, VET_OTHER, formatCancellationPolicy, formatTime12h } from './calc';
+import { formatDate, todayISO, calcCostBreakdown, formatMoney, emptyDog, dogIsComplete, dogProfileErrors, vetDropdownOptions, VET_OTHER, meetGreetErrors, formatCancellationPolicy, formatTime12h } from './calc';
 import CostBreakdown from './CostBreakdown';
-import Field, { RequiredLegend } from './Field';
+import Field, { RequiredLegend, RequiredMark } from './Field';
 import DogProfileFields from './DogProfileFields';
 
 // The entire booking wizard (Owner Info -> Dog pages -> Stay Dates ->
@@ -111,15 +111,33 @@ function StepOwner({ data, onChange, onNext, vetOptions, multiDogDiscount }) {
   // dogs.length can never reach 0 and there's no longer a "must be at
   // least 1" error state to report. A newly added dog opens straight into
   // its own edit page, same as clicking Edit on an existing one.
+  //
+  // Dec 24, 2026 (on request): a new owner starts with NO dogs - a blank
+  // "Dog 1" row got skipped in favor of Add Dog, leaving a blank dog that
+  // kept Continue disabled. A new dog is added as a draft (isDraft) that
+  // the list doesn't show; Done keeps it, Back to Dogs drops it, so
+  // closing early never leaves a blank row behind. Delete can now remove
+  // the last dog too - the list then shows only "+ Add your first dog".
   function addDog() {
-    onChange('dogs', [...data.dogs, emptyDog()]);
+    onChange('dogs', dogs => [...dogs, { ...emptyDog(), isDraft: true }]);
     setEditingDogIndex(data.dogs.length);
   }
 
-  function removeDog(index) {
-    if (data.dogs.length <= 1) return;
-    onChange('dogs', data.dogs.filter((_, i) => i !== index));
+  function finishDog() {
+    onChange('dogs', dogs => dogs.map(d => d.isDraft ? { ...d, isDraft: false } : d));
+    setEditingDogIndex(null);
   }
+
+  function leaveDog() {
+    onChange('dogs', dogs => dogs.filter(d => !d.isDraft));
+    setEditingDogIndex(null);
+  }
+
+  function removeDog(index) {
+    onChange('dogs', dogs => dogs.filter((_, i) => i !== index));
+  }
+
+  const savedDogs = data.dogs.filter(d => !d.isDraft);
 
   // Pure - no state writes - so it can also drive the Continue button's
   // disabled state on every render, not just report errors after a click.
@@ -130,8 +148,24 @@ function StepOwner({ data, onChange, onNext, vetOptions, multiDogDiscount }) {
     if (!data.ownerEmail.trim()) e.ownerEmail = 'Required';
     if (!data.vetName || data.vetName === 'Select a Vet') e.vetName = 'Required';
     if (data.vetName === VET_OTHER && !(data.vetOther || '').trim()) e.vetOther = "Required - type your vet's name";
-    if (!data.dogs.every(dogIsComplete)) e.dogs = 'Every dog needs its full profile filled in - click Edit on each one below.';
+    if (savedDogs.length === 0) e.dogs = 'Add at least one dog';
+    else if (!savedDogs.every(dogIsComplete)) e.dogs = 'Every dog needs its full profile filled in - click Edit on each one below.';
     return e;
+  }
+
+  // What's still missing, in plain words, shown under a disabled Continue.
+  function missingMessage() {
+    const parts = [];
+    if (!data.ownerPhone.trim()) parts.push('Add your phone number');
+    if (!data.ownerName.trim()) parts.push('Add your full name');
+    if (!data.ownerEmail.trim()) parts.push('Add your email address');
+    if (!data.vetName || data.vetName === 'Select a Vet') parts.push('Choose your veterinarian');
+    else if (data.vetName === VET_OTHER && !(data.vetOther || '').trim()) parts.push("Add your vet's name");
+    if (savedDogs.length === 0) parts.push('Add at least one dog');
+    savedDogs.forEach((dog, i) => {
+      if (!dogIsComplete(dog)) parts.push(`Finish ${dog.name.trim() || `Dog ${i + 1}`}'s profile`);
+    });
+    return parts.join('. ') + (parts.length ? '.' : '');
   }
 
   function validate() {
@@ -154,8 +188,8 @@ function StepOwner({ data, onChange, onNext, vetOptions, multiDogDiscount }) {
         data={data}
         onChange={onChange}
         index={editingDogIndex}
-        onNext={() => setEditingDogIndex(null)}
-        onBack={() => setEditingDogIndex(null)}
+        onNext={finishDog}
+        onBack={leaveDog}
       />
     );
   }
@@ -204,7 +238,7 @@ function StepOwner({ data, onChange, onNext, vetOptions, multiDogDiscount }) {
       )}
       <Field label="Dogs" required error={errors.dogs}>
         <div className="dog-count-list">
-          {data.dogs.map((dog, i) => (
+          {data.dogs.map((dog, i) => dog.isDraft ? null : (
             <div className="dog-count-row" key={i}>
               <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
                 <span>{dog.name.trim() || `Dog ${i + 1}`}</span>
@@ -212,15 +246,15 @@ function StepOwner({ data, onChange, onNext, vetOptions, multiDogDiscount }) {
               </div>
               <div style={{ display: 'flex', gap: 6 }}>
                 <button type="button" className="btn-secondary" onClick={() => setEditingDogIndex(i)}>Edit</button>
-                {data.dogs.length > 1 && (
-                  <button type="button" className="btn-secondary" onClick={() => removeDog(i)}>Delete</button>
-                )}
+                <button type="button" className="btn-secondary" onClick={() => removeDog(i)}>Delete</button>
               </div>
             </div>
           ))}
         </div>
-        <button type="button" className="btn-secondary" onClick={addDog}>+ Add Dog</button>
-        {data.dogs.length > 1 && (
+        <button type="button" className="btn-secondary" onClick={addDog}>
+          {savedDogs.length === 0 ? '+ Add your first dog' : '+ Add Dog'}
+        </button>
+        {savedDogs.length > 1 && (
           <div style={{ fontSize: '0.78rem', color: '#7D9B76', marginTop: 8 }}>
             {multiDogDiscount * 100}% off each additional dog's nightly rate.
           </div>
@@ -229,13 +263,14 @@ function StepOwner({ data, onChange, onNext, vetOptions, multiDogDiscount }) {
       <div className="step-actions">
         <button className="btn-primary" onClick={continueToDates} disabled={!canContinue}>Continue</button>
       </div>
+      {!canContinue && <p className="continue-missing">{missingMessage()}</p>}
     </div>
   );
 }
 
 // Two optional date + time choices for a new owner's meet and greet
 // (Dec 23, 2026). `value` is always a 2-entry array of {date, time}.
-function MeetGreetFields({ value, onChange }) {
+function MeetGreetFields({ value, onChange, errors = [] }) {
   const choices = value && value.length === 2 ? value : [{ date: '', time: '' }, { date: '', time: '' }];
   function set(i, field, v) {
     onChange(choices.map((c, j) => j === i ? { ...c, [field]: v } : c));
@@ -245,10 +280,10 @@ function MeetGreetFields({ value, onChange }) {
       <label className="field-label">Please give us two dates and times when you could come for a meet and greet.</label>
       {['First choice', 'Second choice'].map((label, i) => (
         <div className="field-row" key={label}>
-          <Field label={`${label} date`}>
+          <Field label={`${label} date`} error={errors[i]}>
             <input type="date" aria-label={`${label} date`} min={todayISO()} value={choices[i].date} onChange={e => set(i, 'date', e.target.value)} />
           </Field>
-          <Field label={`${label} time`}>
+          <Field label={`${label} time`} error={errors[i] ? ' ' : ''}>
             <input type="time" aria-label={`${label} time`} value={choices[i].time} onChange={e => set(i, 'time', e.target.value)} />
           </Field>
         </div>
@@ -266,7 +301,7 @@ function StepDogPage({ data, onChange, index, onNext, onBack }) {
   const dog = data.dogs[index];
 
   function updateDog(field, value) {
-    onChange('dogs', data.dogs.map((d, i) => i === index ? { ...d, [field]: value } : d));
+    onChange('dogs', dogs => dogs.map((d, i) => i === index ? { ...d, [field]: value } : d));
   }
 
   function validate() {
@@ -291,6 +326,10 @@ function StepDogPage({ data, onChange, index, onNext, onBack }) {
 
 function StepDates({ data, onChange, onNext, onBack, rate, minimumStay, multiDogDiscount, holidayUpcharge, cancellationPolicy, dateChange }) {
   const [errors, setErrors] = useState({});
+  // Checked live on every render (Dec 24, 2026), so changing check-in or
+  // drop-off after entering a meet and greet re-checks it right away.
+  const askMeetGreet = data.newOwner && !dateChange;
+  const meetGreetProblems = askMeetGreet ? meetGreetErrors(data.meetGreet, data.checkIn, data.dropTime) : [];
 
   function getErrors() {
     const e = {};
@@ -311,6 +350,7 @@ function StepDates({ data, onChange, onNext, onBack, rate, minimumStay, multiDog
         data.dropTime && data.pickupTime && data.pickupTime <= data.dropTime) {
       e.pickupTime = 'Pick-up must be after drop-off for a same-day stay';
     }
+    if (meetGreetProblems.some(Boolean)) e.meetGreet = 'meet and greet';
     return e;
   }
 
@@ -325,7 +365,7 @@ function StepDates({ data, onChange, onNext, onBack, rate, minimumStay, multiDog
   // before check-in) stays clickable, so the specific error message from
   // getErrors() above can actually be seen instead of leaving an
   // unexplained grey button once every field has *something* in it.
-  const isComplete = !!(data.checkIn && data.checkOut && data.dropTime && data.pickupTime);
+  const isComplete = !!(data.checkIn && data.checkOut && data.dropTime && data.pickupTime) && !meetGreetProblems.some(Boolean);
 
   const breakdown = calcCostBreakdown(data.checkIn, data.checkOut, data.dropTime, data.pickupTime, rate, data.dogs.length, multiDogDiscount, holidayUpcharge, minimumStay);
 
@@ -339,20 +379,21 @@ function StepDates({ data, onChange, onNext, onBack, rate, minimumStay, multiDog
           Your current booking stays in place until we confirm the new dates, and there's no fee for a date change.
         </p>
       )}
+      <RequiredLegend />
       <div className="field-row">
-        <Field label="Check-in Date" error={errors.checkIn}>
-          <input type="date" value={data.checkIn} min={todayISO()} onChange={e => onChange('checkIn', e.target.value)} />
+        <Field label="Check-in Date" required error={errors.checkIn}>
+          <input type="date" aria-label="Check-in Date" value={data.checkIn} min={todayISO()} onChange={e => onChange('checkIn', e.target.value)} />
         </Field>
-        <Field label="Check-out Date" error={errors.checkOut}>
-          <input type="date" value={data.checkOut} min={data.checkIn || todayISO()} onChange={e => onChange('checkOut', e.target.value)} />
+        <Field label="Check-out Date" required error={errors.checkOut}>
+          <input type="date" aria-label="Check-out Date" value={data.checkOut} min={data.checkIn || todayISO()} onChange={e => onChange('checkOut', e.target.value)} />
         </Field>
       </div>
       <div className="field-row">
-        <Field label="Drop-off Time" error={errors.dropTime}>
-          <input type="time" value={data.dropTime} onChange={e => onChange('dropTime', e.target.value)} />
+        <Field label="Drop-off Time" required error={errors.dropTime}>
+          <input type="time" aria-label="Drop-off Time" value={data.dropTime} onChange={e => onChange('dropTime', e.target.value)} />
         </Field>
-        <Field label="Pick-up Time" error={errors.pickupTime}>
-          <input type="time" value={data.pickupTime} onChange={e => onChange('pickupTime', e.target.value)} />
+        <Field label="Pick-up Time" required error={errors.pickupTime}>
+          <input type="time" aria-label="Pick-up Time" value={data.pickupTime} onChange={e => onChange('pickupTime', e.target.value)} />
         </Field>
       </div>
       {breakdown && (
@@ -370,8 +411,8 @@ function StepDates({ data, onChange, onNext, onBack, rate, minimumStay, multiDog
           )}
         </div>
       )}
-      {data.newOwner && !dateChange && (
-        <MeetGreetFields value={data.meetGreet} onChange={v => onChange('meetGreet', v)} />
+      {askMeetGreet && (
+        <MeetGreetFields value={data.meetGreet} onChange={v => onChange('meetGreet', v)} errors={meetGreetProblems} />
       )}
       <Field label="Notes (medications, special instructions)">
         <textarea value={data.notes} onChange={e => onChange('notes', e.target.value)} rows={4} placeholder="Any instructions we should know for this stay..." />
@@ -388,6 +429,7 @@ function StepWaiver({ onNext, onBack }) {
   return (
     <div className="step">
       <h2 className="step-title">Boarding Agreement</h2>
+      <RequiredLegend />
       <p className="waiver-intro">Please read each section carefully before signing.</p>
       <div className="waiver-scroll">
         {WAIVER_SECTIONS.map((s, i) => (
@@ -428,20 +470,22 @@ function StepSign({ data, onChange, onSubmit, onBack, ownerName, submitting }) {
   return (
     <div className="step">
       <h2 className="step-title">Sign & Submit</h2>
+      <RequiredLegend />
       <div className="sign-confirm">
         <label className="checkbox-label">
           <input type="checkbox" checked={data.agreed} onChange={e => onChange('agreed', e.target.checked)} />
-          <span>I have read the Bayview Boarding agreement in full and agree to its terms on behalf of myself and my dog.</span>
+          <span>I have read the Bayview Boarding agreement in full and agree to its terms on behalf of myself and my dog.<RequiredMark /></span>
         </label>
         {errors.agreed && <div className="field-error">{errors.agreed}</div>}
       </div>
-      <Field label="Electronic Signature — type your full legal name exactly as entered on step 1" error={errors.signature}>
+      <Field label="Electronic Signature — type your full legal name exactly as entered on step 1" required error={errors.signature}>
         <input value={data.signature} onChange={e => onChange('signature', e.target.value)} placeholder={ownerName || 'Your full legal name'} className="signature-input" />
       </Field>
       <p className="esign-note">
         Typing your name above constitutes your electronic signature and is legally binding under the federal E-SIGN Act and California's Uniform Electronic Transactions Act (UETA).
       </p>
       <div className="step-actions">
+        <RequiredLegend bottom />
         <button className="btn-secondary" onClick={onBack}>Back</button>
         <button className="btn-primary" onClick={() => validate() && onSubmit()} disabled={submitting || !isComplete}>
           {submitting ? 'Saving...' : 'Submit Agreement'}

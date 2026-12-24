@@ -13,7 +13,7 @@ import './App.css';
 // own module (Sept 30, 2026, code-splitting - see defaults.js) since
 // both this file and the lazy-loaded AdminPanel.js need them.
 import { DEFAULT_RATE, DEFAULT_MINIMUM_STAY, DEFAULT_MULTI_DOG_DISCOUNT, DEFAULT_HOLIDAY_UPCHARGE, DEFAULT_VETS, DEFAULT_PACKING_LIST, DEFAULT_SMS_TEMPLATES, DEFAULT_SMS_FOOTER, DEFAULT_CANCELLATION_POLICY } from './defaults';
-import { calcCostBreakdown, emptyDog, dogIsComplete, VET_OTHER } from './calc';
+import { calcCostBreakdown, dogIsComplete, VET_OTHER } from './calc';
 import Field from './Field';
 
 // A plain public/ path, not a webpack import (Sept 30, 2026, on
@@ -639,7 +639,9 @@ export default function App() {
     return {
       ownerName: '', ownerPhone: '', ownerEmail: '',
       vetName: 'Select a Vet', vetOther: '',
-      dogs: [emptyDog()], // "Number of Dogs" defaults to 1, but is still freely editable (see setDogCountText)
+      // Starts empty (Dec 24, 2026) - the owner page shows "+ Add your
+      // first dog" instead of a blank Dog 1 row.
+      dogs: [],
       checkIn: '', checkOut: '', dropTime: '', pickupTime: '', notes: '',
       agreed: false, signature: '',
       // Dec 23, 2026: set once the owner page knows whether this phone is
@@ -655,7 +657,10 @@ export default function App() {
   // booking.
   const [dateChange, setDateChange] = useState(null);
 
-  function update(key, val) { setForm(f => ({ ...f, [key]: val })); }
+  // `val` can be a function of the field's current value (Dec 24, 2026),
+  // so a dog change computed from the list - a late photo upload, adding
+  // or dropping a draft dog - never writes back a stale copy of it.
+  function update(key, val) { setForm(f => ({ ...f, [key]: typeof val === 'function' ? val(f[key]) : val })); }
 
   async function handleSubmit() {
     setSubmitting(true);
@@ -770,7 +775,7 @@ export default function App() {
     setForm(next);
     setDateChange(change);
     setSubmitted(false); setCurrentStay(null);
-    setStep(next.dogs.every(dogIsComplete) ? 1 : 0);
+    setStep(next.dogs.length > 0 && next.dogs.every(dogIsComplete) ? 1 : 0);
     setShowLanding(false); setShowContact(false); setShowSubmitIdea(false); setShowPortal(false);
   }
 

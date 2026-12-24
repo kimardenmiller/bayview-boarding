@@ -189,6 +189,13 @@ Kim Miller and Estee Fletter at 210 Bayview Drive, San Rafael, CA.
   that name is submitted as the vet. The 4 dog Yes/No questions are
   paired checkboxes (YesNo in DogProfileFields), recall details are
   always required and the feeding routine is required after a Yes.
+  Round 2 the same day: the dog list starts EMPTY ("+ Add your first
+  dog"); a new dog carries isDraft until Done (Back drops it), and the
+  form's update() accepts a function of the current value so dog edits
+  never write back a stale list. A disabled Continue lists what's
+  missing. Meet-and-greet choices must be future and 24+ hours before
+  check-in + drop-off (meetGreetErrors). Every booking screen now has
+  the legend and asterisks.
 - Admin panel, top to bottom (reordered Sept 17 (2)(4), math/grouping
   Sept 18; "Requests" added above everything else Sept 21, 2026): a
   "Requests" section — every pending stay (a submission admin hasn't
@@ -1037,7 +1044,7 @@ visitor never reads.
 - src/aboutPhotoSrc.js — shared helper resolving an about_photos entry to a real URL, used by App.js's AboutContent and AdminPanel.js's About Photos editor
 - src/settings.js — all configurable values (rates, vets, messages, packing list)
 - src/waiver.js — full waiver text
-- src/App.test.js — 345 passing tests (TDD), Supabase mocked via src/__mocks__/supabase.js
+- src/App.test.js — 349 passing tests (TDD), Supabase mocked via src/__mocks__/supabase.js
 - src/supabase.js — creates the Supabase client from REACT_APP_SUPABASE_URL/_KEY (falling back to production's own public values) - see Staging environment above for how the staging build overrides these
 - src/index.js — app entry point; also where Google Analytics loads (production only) and staging's noindex meta tag gets injected - see SEO & Analytics above
 - supabase/functions/send-contact/index.ts — public Contact Us form handler: relays name/email-or-phone/message to Kim & Estee by SMS (reuses KIM_PHONE/ESTEE_PHONE). Deployed normally (no --no-verify-jwt) since it's called via the Supabase JS client like settings/lookup-client/submit-booking

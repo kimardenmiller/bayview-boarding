@@ -23,6 +23,11 @@ export function RequiredMark() {
 }
 
 // The legend that goes with RequiredMark, shown above the first field.
-export function RequiredLegend() {
-  return <p className="required-legend"><span className="required-mark">*</span> indicates a required field</p>;
+// `bottom` is the copy beside the Sign screen's Submit Agreement button.
+export function RequiredLegend({ bottom = false }) {
+  return (
+    <p className={`required-legend${bottom ? ' required-legend--bottom' : ''}`}>
+      <span className="required-mark">*</span> indicates a required field
+    </p>
+  );
 }

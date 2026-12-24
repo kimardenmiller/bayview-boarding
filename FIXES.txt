@@ -92,6 +92,16 @@ DEFERRED (revisit only if it actually blocks something)
 
 COMPLETED
 ---------
+- Dec 24, 2026 (v1.63.0): Booking form round 2 (on request). The dog
+  list starts empty ("+ Add your first dog"); a new dog is a draft until
+  Done, and Back to Dogs drops it, so no blank "Needs updating" row is
+  ever left behind; Delete can remove the last dog. A disabled Continue
+  names what's missing ("Add at least one dog", "Finish Buddy's
+  profile"). Meet-and-greet choices must be in the future and at least
+  24 hours before check-in + drop-off (meetGreetErrors in calc.js,
+  re-checked live). Required legend + asterisks on Stay Dates, Boarding
+  Agreement (legend only - it has no fields) and Sign, plus a 2nd legend
+  beside Submit Agreement. Front end only.
 - Dec 24, 2026 (v1.62.0): Owner screen and dog fields round (on request).
   Owner screen: red asterisks on phone/name/email/vet/dogs plus the
   "* indicates a required field" legend; the vet dropdown's "Other — see

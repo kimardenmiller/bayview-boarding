@@ -364,7 +364,7 @@ export function bookingFormFromPortal({ owner, dogs }, stay, { keepDates }) {
     ownerPhone: owner?.phone || '',
     ownerEmail: owner?.email || '',
     vetName: owner?.vetName || 'Select a Vet',
-    dogs: chosen.length > 0 ? chosen.map(portalDogToFormDog) : [emptyDog()],
+    dogs: chosen.map(portalDogToFormDog),
     checkIn: keepDates ? stay.check_in || '' : '',
     checkOut: keepDates ? stay.check_out || '' : '',
     dropTime: (stay.drop_time || '').slice(0, 5),
@@ -520,4 +520,32 @@ export function dogAnswerLines(d) {
       flagged: d.recall === 'no',
     },
   ];
+}
+
+// Meet-and-greet times (Dec 24, 2026, on request): each choice the owner
+// actually enters must be in the future and at least 24 hours before the
+// check-in date + drop-off time they're requesting. Both stay optional,
+// so a choice with no date is skipped. A choice with a date but no time
+// is judged at 11:59 PM that day (the latest it could be) for the 24-hour
+// rule, and by its date alone for "already past". Returns one message
+// (or '') per choice; the 24-hour check waits until check-in date and
+// drop-off time are both filled in. Browser-local time, like the rest of
+// the form.
+export const MEET_GREET_TOO_LATE = 'Please choose a time at least 24 hours before your check-in.';
+export const MEET_GREET_PAST = 'Please choose a time that hasn\'t already passed.';
+
+export function meetGreetErrors(choices, checkIn, dropTime, now = new Date()) {
+  const at = (date, time) => {
+    const [y, m, d] = date.split('-').map(Number);
+    const [hh, mm] = (time || '23:59').split(':').map(Number);
+    return new Date(y, m - 1, d, hh, mm);
+  };
+  const checkInMoment = checkIn && dropTime ? at(checkIn, dropTime) : null;
+  return (choices || []).map(c => {
+    if (!c || !c.date) return '';
+    const past = c.time ? at(c.date, c.time) <= now : c.date < isoFromLocalDate(now);
+    if (past) return MEET_GREET_PAST;
+    if (checkInMoment && checkInMoment - at(c.date, c.time) < 24 * 60 * 60 * 1000) return MEET_GREET_TOO_LATE;
+    return '';
+  });
 }
