@@ -2,6 +2,7 @@ import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { deleteCalendarEvent } from "../_shared/googleCalendar.ts";
 import { sessionOwnerId, sha256Hex } from "../_shared/portalSession.ts";
+import { cleanIntakeAnswers } from "../_shared/intakeScore.ts";
 export { sha256Hex };
 
 // Client portal ("My Stays", Oct 29, 2026, on request - see FIXES.txt
@@ -176,7 +177,7 @@ const STAYS_SELECT =
   "id, check_in, check_out, drop_time, pickup_time, estimated_cost, number_of_dogs, approval_status, denial_reason, billed_at, paid_at, submitted_at, waiver_snapshot, notes, replaces_stay_id, cancelled_at, cancellation_fee, cancellation_fee_waived_at, extra_charges, stay_dogs(name, dog_id)";
 
 const DOGS_SELECT =
-  "id, name, breed, dob, spay_neuter, aggression_history, aggression_detail, health_concerns, health_detail, behaviors, recall, recall_detail, eats_extras, feeding_detail, photo_paths";
+  "id, name, breed, dob, spay_neuter, aggression_history, aggression_detail, health_concerns, health_detail, behaviors, recall, recall_detail, eats_extras, feeding_detail, hike_miles, weight_lbs, medication_count, house_trained, fresh_food_count, topper_count, photo_paths";
 
 // Dog photos live in a private bucket (see admin-data) - signed for an hour
 // so the portal can show a dog's current photos while editing its profile
@@ -328,6 +329,14 @@ async function shapeDogs(supabase: Supabase, dogs: any[]) {
     recallDetail: d.recall_detail ?? "",
     eatsExtras: d.eats_extras ?? "",
     feedingDetail: d.feeding_detail ?? "",
+    // Dec 26, 2026 - the intake score's answers (the score itself is
+    // admin-only and never read here). Strings, like the form's own boxes.
+    hikeMiles: d.hike_miles == null ? "" : String(d.hike_miles),
+    weightLbs: d.weight_lbs == null ? "" : String(d.weight_lbs),
+    medicationCount: d.medication_count == null ? "" : String(d.medication_count),
+    houseTrained: d.house_trained ?? "",
+    freshFoodCount: d.fresh_food_count == null ? "" : String(d.fresh_food_count),
+    topperCount: d.topper_count == null ? "" : String(d.topper_count),
     photos: (Array.isArray(d.photo_paths) ? d.photo_paths : []).map((path: string) => ({ path, url: urlByPath.get(path) ?? null })),
   }));
 }
@@ -366,6 +375,11 @@ async function updateDog(supabase: Supabase, token: unknown, dog: unknown): Prom
   if (!YES_NO.includes(d.recall) || !YES_NO.includes(d.eatsExtras)) {
     return json({ error: "Please answer the recall and feeding questions." }, 400);
   }
+  // The intake answers (Dec 26, 2026), required here like on the form.
+  const intake = cleanIntakeAnswers(d);
+  if (intake.errors.length > 0 || Object.values(intake.columns).some((v) => v == null)) {
+    return json({ error: "Please answer the hiking, weight, medications, house training and feeding questions." }, 400);
+  }
   if (!Array.isArray(photoPaths) || photoPaths.length > MAX_PHOTOS_PER_DOG ||
       !photoPaths.every((p) => typeof p === "string" && PHOTO_PATH.test(p))) {
     return json({ error: "Those photos couldn't be saved. Please try uploading them again." }, 400);
@@ -384,6 +398,7 @@ async function updateDog(supabase: Supabase, token: unknown, dog: unknown): Prom
     recall_detail: String(d.recallDetail ?? "").trim() || null,
     eats_extras: d.eatsExtras,
     feeding_detail: d.eatsExtras === "yes" ? (String(d.feedingDetail ?? "").trim() || null) : null,
+    ...intake.columns,
     photo_paths: photoPaths,
   }).eq("id", d.id).eq("owner_id", ownerId).select("id");
   if (error) throw error;

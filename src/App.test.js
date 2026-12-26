@@ -233,7 +233,13 @@ async function fillDogPage({ name = 'Rex', breed = 'Labrador', dob = '2020-01-01
 // DOB (Dec 23, 2026: picked by label now, since Behaviors/Recall/Feeding
 // moved the dropdowns around). `overrides` replaces any answer.
 function answerDogQuestions(overrides = {}) {
-  const a = { spayNeuter: 'yes', aggression: 'no', health: 'no', behaviors: 'None', recall: 'yes', recallDetail: 'N/A', eatsExtras: 'no', ...overrides };
+  const a = {
+    spayNeuter: 'yes', aggression: 'no', health: 'no', behaviors: 'None', recall: 'yes', recallDetail: 'N/A', eatsExtras: 'no',
+    // Dec 26, 2026: the intake score's answers. The two feeding counts
+    // only exist after a Yes to eatsExtras, so they default to skipped.
+    hikeMiles: '5', weightLbs: '60', medicationCount: '0', houseTrained: 'yes', freshFoodCount: null, topperCount: null,
+    ...overrides,
+  };
   if (a.spayNeuter != null) fireEvent.change(screen.getByLabelText('Spayed / Neutered?'), { target: { value: a.spayNeuter } });
   if (a.aggression != null) pickYesNo('Aggression history', a.aggression);
   if (a.health != null) pickYesNo('Health conditions', a.health);
@@ -241,6 +247,12 @@ function answerDogQuestions(overrides = {}) {
   if (a.recall != null) pickYesNo('Recall', a.recall);
   if (a.recallDetail != null) fireEvent.change(screen.getByLabelText('Recall details'), { target: { value: a.recallDetail } });
   if (a.eatsExtras != null) pickYesNo('Feeding extras', a.eatsExtras);
+  if (a.hikeMiles != null) fireEvent.change(screen.getByLabelText('Hike miles'), { target: { value: a.hikeMiles } });
+  if (a.weightLbs != null) fireEvent.change(screen.getByLabelText('Weight in pounds'), { target: { value: a.weightLbs } });
+  if (a.medicationCount != null) fireEvent.change(screen.getByLabelText('Number of medications'), { target: { value: a.medicationCount } });
+  if (a.houseTrained != null) pickYesNo('House trained', a.houseTrained);
+  if (a.freshFoodCount != null) fireEvent.change(screen.getByLabelText('Refrigerated ingredients'), { target: { value: a.freshFoodCount } });
+  if (a.topperCount != null) fireEvent.change(screen.getByLabelText('Toppers or supplements'), { target: { value: a.topperCount } });
 }
 
 // The Yes/No questions are a pair of checkboxes now (Dec 24, 2026) -
@@ -2098,8 +2110,12 @@ describe('Step 5 — Signature', () => {
       body: expect.objectContaining({
         type: 'request_received',
         message_template: DEFAULT_SETTINGS.smsRequestReceived,
+        // So Kim and Estee's copy can carry the intake scores (Dec 26, 2026).
+        stay_id: DEFAULT_STAY.id,
       }),
     });
+    // The owner never sees a score.
+    expect(screen.queryByText(/intake/i)).not.toBeInTheDocument();
   });
 
   test('shows an alert and stays on the form when saving fails', async () => {
@@ -2238,7 +2254,7 @@ describe('Behaviors, recall, feeding and meet and greet (Dec 23, 2026)', () => {
     await userEvent.type(screen.getByPlaceholderText('e.g., Buddy'), 'Rex');
     await userEvent.type(screen.getByPlaceholderText('e.g., Golden Retriever'), 'Labrador');
     fireEvent.change(document.querySelector('input[type="date"]'), { target: { value: '2020-01-01' } });
-    answerDogQuestions({ behaviors: 'Slips out the gate', recall: 'no', eatsExtras: 'yes' });
+    answerDogQuestions({ behaviors: 'Slips out the gate', recall: 'no', eatsExtras: 'yes', freshFoodCount: '1', topperCount: '2' });
     fireEvent.change(screen.getByLabelText('Feeding routine'), { target: { value: 'Chicken topper' } });
     fireEvent.click(screen.getByText('Done'));
     await screen.findByText('Owner Information');
@@ -2257,6 +2273,8 @@ describe('Behaviors, recall, feeding and meet and greet (Dec 23, 2026)', () => {
     const body = supabase.functions.invoke.mock.calls.find(c => c[0] === 'submit-booking')[1].body;
     expect(body.dogs[0]).toEqual(expect.objectContaining({
       behaviors: 'Slips out the gate', recall: 'no', eatsExtras: 'yes', feedingDetail: 'Chicken topper',
+      // The intake score's answers (Dec 26, 2026).
+      hikeMiles: '5', weightLbs: '60', medicationCount: '0', houseTrained: 'yes', freshFoodCount: '1', topperCount: '2',
     }));
     expect(body.meetGreetOptions).toEqual([{ date: MEET_DATE_ISO, time: '17:30' }]);
   });
@@ -2527,7 +2545,7 @@ describe('Admin — logged in — Requests', () => {
     await loginAsAdminWithRequests();
     const card = within(document.querySelector('.requests-section')).getByText('Bud — Kim').closest('.stay-card');
     fireEvent.click(within(card).getByText('View'));
-    expect(within(card).getAllByText(/Not answered\./)).toHaveLength(3);
+    expect(within(card).getAllByText(/Not answered\./)).toHaveLength(9);
     expect(within(card).queryByText(/Meet and greet/)).not.toBeInTheDocument();
   });
 
@@ -4433,6 +4451,7 @@ describe('My Stays — profiles, date changes, rebooking (client portal phase 3,
     id: 'dog-rex', name: 'Rex', breed: 'Labrador', dob: '2020-01-01', spayNeuter: 'yes',
     aggressionHistory: 'no', aggressionDetail: '', healthConcerns: 'yes', healthDetail: 'Arthritis',
     behaviors: 'None', recall: 'yes', recallDetail: 'Knows sit', eatsExtras: 'no', feedingDetail: '',
+    hikeMiles: '4', weightLbs: '70', medicationCount: '1', houseTrained: 'yes', freshFoodCount: '0', topperCount: '0',
     photos: [{ path: 'rex-1.jpg', url: 'https://signed.test/rex-1.jpg' }],
   };
   const base = { drop_time: '09:00:00', pickup_time: '17:00:00', estimated_cost: 210, dogNames: ['Rex'], dogIds: ['dog-rex'] };
@@ -4481,6 +4500,7 @@ describe('My Stays — profiles, date changes, rebooking (client portal phase 3,
         id: 'dog-rex', breed: 'Lab Mix', dob: '2020-01-01', spayNeuter: 'yes',
         aggressionHistory: 'no', aggressionDetail: '', healthConcerns: 'yes', healthDetail: 'Arthritis',
         behaviors: 'None', recall: 'yes', recallDetail: 'Knows sit', eatsExtras: 'no', feedingDetail: '',
+        hikeMiles: '4', weightLbs: '70', medicationCount: '1', houseTrained: 'yes', freshFoodCount: '', topperCount: '',
         photoPaths: ['rex-1.jpg'],
       },
     });
@@ -4848,13 +4868,15 @@ describe('dogAnswerLines (Dec 23, 2026)', () => {
       { label: 'Behaviors', text: 'none.', flagged: false },
       { label: 'Feeding', text: 'No', flagged: false },
       { label: 'Recall', text: 'Yes — Sit', flagged: false },
+      ...['Hike distance', 'Weight', 'Refrigerated ingredients', 'Toppers', 'Medications', 'House trained']
+        .map(label => ({ label, text: 'Not answered.', flagged: false })),
     ]);
     const flagged = dogAnswerLines({ behaviors: 'Barks', recall: 'no', eats_extras: 'yes', feeding_detail: '' });
-    expect(flagged.map(l => [l.text, l.flagged])).toEqual([['Barks', true], ['Yes', true], ['No', true]]);
+    expect(flagged.slice(0, 3).map(l => [l.text, l.flagged])).toEqual([['Barks', true], ['Yes', true], ['No', true]]);
   });
 
   test('an older stay shows "Not answered." unflagged', () => {
-    expect(dogAnswerLines({}).map(l => [l.text, l.flagged])).toEqual([['Not answered.', false], ['Not answered.', false], ['Not answered.', false]]);
+    expect(dogAnswerLines({}).map(l => [l.text, l.flagged])).toEqual(Array(9).fill(['Not answered.', false]));
   });
 });
 
@@ -5122,7 +5144,7 @@ describe('Owner screen and dog fields round (Dec 24, 2026)', () => {
     await userEvent.type(screen.getByPlaceholderText('e.g., Buddy'), 'Rex');
     await userEvent.type(screen.getByPlaceholderText('e.g., Golden Retriever'), 'Labrador');
     fireEvent.change(document.querySelector('input[type="date"]'), { target: { value: '2020-01-01' } });
-    answerDogQuestions({ recallDetail: null, eatsExtras: 'yes' });
+    answerDogQuestions({ recallDetail: null, eatsExtras: 'yes', freshFoodCount: '0', topperCount: '1' });
     const done = screen.getByText('Done');
     expect(done).toBeDisabled();
     fireEvent.change(screen.getByLabelText('Recall details'), { target: { value: 'N/A' } });
@@ -5307,5 +5329,109 @@ describe('Admin — Updates tab', () => {
     fireEvent.click(delBtn);
     await waitFor(() => expect(within(section).queryByText('Yes/No questions are checkboxes')).not.toBeInTheDocument());
     expect(calls.find(c => c.action === 'deleteChangeLog')).toEqual(expect.objectContaining({ id: 'c2' }));
+  });
+});
+
+describe('Intake screening score (Dec 26, 2026)', () => {
+  async function openNewDogPage() {
+    await goToOwnerStep();
+    fireEvent.click(screen.getByText('+ Add your first dog'));
+    await userEvent.type(screen.getByPlaceholderText('e.g., Buddy'), 'Rex');
+    await userEvent.type(screen.getByPlaceholderText('e.g., Golden Retriever'), 'Labrador');
+    fireEvent.change(document.querySelector('input[type="date"]'), { target: { value: '2020-01-01' } });
+  }
+
+  test('the dog page asks hiking, weight, medications and house training, all required with asterisks', async () => {
+    await openNewDogPage();
+    for (const label of [
+      'How many miles can your dog hike on a vigorous hike?',
+      'How much does your dog weigh, in pounds?',
+      'How many medications does your dog take?',
+      'Is your dog reliably house trained?',
+    ]) {
+      expect(screen.getByText(label).querySelector('.required-mark')).not.toBeNull();
+    }
+    answerDogQuestions({ hikeMiles: null, weightLbs: null, medicationCount: null, houseTrained: null });
+    const done = screen.getByText('Done');
+    expect(done).toBeDisabled();
+    fireEvent.change(screen.getByLabelText('Hike miles'), { target: { value: '0' } }); // 0 is valid
+    fireEvent.change(screen.getByLabelText('Weight in pounds'), { target: { value: '62' } });
+    fireEvent.change(screen.getByLabelText('Number of medications'), { target: { value: '0' } });
+    expect(done).toBeDisabled(); // house training still blank
+    pickYesNo('House trained', 'no');
+    expect(done).not.toBeDisabled();
+    // Mutually exclusive, like the other Yes/No pairs.
+    pickYesNo('House trained', 'yes');
+    const boxes = within(screen.getByRole('group', { name: 'House trained' })).getAllByRole('checkbox');
+    expect(boxes.map(b => b.checked)).toEqual([true, false]);
+  });
+
+  test('half miles are fine, but a fractional medication count is not', async () => {
+    await openNewDogPage();
+    answerDogQuestions({ hikeMiles: '1.5', medicationCount: '1.5' });
+    expect(screen.getByText('Done')).toBeDisabled();
+    fireEvent.change(screen.getByLabelText('Number of medications'), { target: { value: '2' } });
+    expect(screen.getByText('Done')).not.toBeDisabled();
+  });
+
+  test('the two feeding counts appear only after a Yes to "more than just kibble", and are required then', async () => {
+    await openNewDogPage();
+    answerDogQuestions();
+    expect(screen.queryByLabelText('Refrigerated ingredients')).not.toBeInTheDocument();
+    expect(screen.queryByLabelText('Toppers or supplements')).not.toBeInTheDocument();
+    pickYesNo('Feeding extras', 'yes');
+    fireEvent.change(screen.getByLabelText('Feeding routine'), { target: { value: 'Chicken + fish oil' } });
+    expect(screen.getByText('How many refrigerated or fresh food ingredients?')).toBeInTheDocument();
+    expect(screen.getByText('How many toppers or supplements?')).toBeInTheDocument();
+    expect(screen.getByText('Done')).toBeDisabled();
+    fireEvent.change(screen.getByLabelText('Refrigerated ingredients'), { target: { value: '1' } });
+    fireEvent.change(screen.getByLabelText('Toppers or supplements'), { target: { value: '0' } });
+    expect(screen.getByText('Done')).not.toBeDisabled();
+  });
+
+  test('a request card shows each dog\'s score with a See breakdown link; an older one shows Not scored', async () => {
+    const dogs = [
+      {
+        ...REQUESTS_DOGS[0],
+        stays: [{
+          ...REQUESTS_DOGS[0].stays[0],
+          intake_score: 70,
+          intake_breakdown: [{ label: '2 refrigerated ingredients', points: 30 }],
+        }],
+      },
+    ];
+    await loginAsAdminWithRequests(dogs);
+    const card = within(document.querySelector('.requests-section')).getByText('Bud — Kim').closest('.stay-card');
+    expect(within(card).getByText('Intake score: 70 / 100')).toBeInTheDocument();
+    expect(within(card).queryByText('2 refrigerated ingredients: minus 30')).not.toBeInTheDocument();
+    fireEvent.click(within(card).getByText('See breakdown'));
+    expect(within(card).getByText('2 refrigerated ingredients: minus 30')).toBeInTheDocument();
+    fireEvent.click(within(card).getByText('Hide breakdown'));
+    expect(within(card).queryByText('2 refrigerated ingredients: minus 30')).not.toBeInTheDocument();
+  });
+
+  test('an older request shows "Intake score: Not scored"', async () => {
+    await loginAsAdminWithRequests();
+    const card = within(document.querySelector('.requests-section')).getByText('Bud — Kim').closest('.stay-card');
+    expect(within(card).getByText('Intake score: Not scored')).toBeInTheDocument();
+  });
+
+  test('the stay card lists the new answers with the other dog answers', async () => {
+    const dogs = [{
+      ...REQUESTS_DOGS[0],
+      stays: [{
+        ...REQUESTS_DOGS[0].stays[0],
+        hike_miles: 3.5, weight_lbs: 95, fresh_food_count: 1, topper_count: 2, medication_count: 0, house_trained: 'no',
+      }],
+    }];
+    await loginAsAdminWithRequests(dogs);
+    const card = within(document.querySelector('.requests-section')).getByText('Bud — Kim').closest('.stay-card');
+    fireEvent.click(within(card).getByText('View'));
+    for (const line of [
+      'Hike distance: 3.5 miles', 'Weight: 95 lb', 'Refrigerated ingredients: 1',
+      'Toppers: 2', 'Medications: 0', 'House trained: No',
+    ]) {
+      expect(within(card).getByText(line)).toBeInTheDocument();
+    }
   });
 });

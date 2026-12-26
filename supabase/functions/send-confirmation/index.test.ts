@@ -20,7 +20,7 @@ const FILLED_FOOTER = "Reply STOP to opt out. Replies to this number aren't moni
 // then Kim's and Estee's copies) and the `settings` REST read
 // fetchFooterAndPhones makes once per call - send-confirmation now
 // depends on both, not just Twilio.
-function stubEnvironment({ settingsRow = DEFAULT_SETTINGS_ROW, twilioOk = true } = {}) {
+function stubEnvironment({ settingsRow = DEFAULT_SETTINGS_ROW, twilioOk = true, stayDogs = [] as Record<string, unknown>[] } = {}) {
   const original = globalThis.fetch;
   const twilioCalls: { to: string; body: string; authorization: string }[] = [];
   let settingsCallCount = 0;
@@ -33,6 +33,9 @@ function stubEnvironment({ settingsRow = DEFAULT_SETTINGS_ROW, twilioOk = true }
       return twilioOk
         ? new Response(JSON.stringify({ success: true, sid: 'SMtest' }), { status: 200 })
         : new Response(JSON.stringify({ message: 'bad request' }), { status: 400 });
+    }
+    if (url.pathname.endsWith('/stay_dogs')) {
+      return new Response(JSON.stringify(stayDogs), { status: 200 });
     }
     if (url.pathname.endsWith('/settings')) {
       settingsCallCount++;
@@ -664,6 +667,42 @@ Deno.test('with no message_template, type extra_charges: lists the charges and t
     const body = stub.calls[0].body;
     assertEquals(body.includes('Refrigerated food: $10/day × 4 days = $40\nUpdated estimated total: $460.'), true);
     assertEquals(body.includes('Please reply in our group text with Kim & Estee to confirm.'), true);
+  } finally {
+    stub.restore();
+  }
+});
+
+// Intake screening score (Dec 26, 2026): Kim and Estee's copy of the
+// request-received text lists each dog's score; the client's never does.
+const STAY_ID = '11111111-2222-3333-4444-555555555555';
+
+Deno.test('request_received: the Kim/Estee copy gets one intake score line per dog, the client text none', async () => {
+  const stub = stubEnvironment({ stayDogs: [{ name: 'Buddy', intake_score: 72 }, { name: 'Old', intake_score: null }] });
+  try {
+    const res = await handleRequest(sendRequest({
+      type: 'request_received', owner_name: 'Kim Miller', owner_phone: '4155550199', dog_name: 'Buddy',
+      check_in: '2027-01-15', check_out: '2027-01-17', stay_id: STAY_ID,
+    }));
+    assertEquals(res.status, 200);
+    assertEquals(stub.calls.length, 3);
+    assertEquals(stub.calls[0].body.includes('intake score'), false);
+    for (const copy of stub.calls.slice(1)) {
+      assertEquals(copy.body.endsWith('Buddy: intake score 72 / 100'), true);
+      assertEquals(copy.body.includes('Old:'), false);
+    }
+  } finally {
+    stub.restore();
+  }
+});
+
+Deno.test('other message types never add intake scores, even with a stay_id', async () => {
+  const stub = stubEnvironment({ stayDogs: [{ name: 'Buddy', intake_score: 72 }] });
+  try {
+    await handleRequest(sendRequest({
+      type: 'confirmation', owner_name: 'Kim Miller', owner_phone: '4155550199', dog_name: 'Buddy',
+      check_in: '2027-01-15', check_out: '2027-01-17', stay_id: STAY_ID,
+    }));
+    assertEquals(stub.calls.some((c) => c.body.includes('intake score')), false);
   } finally {
     stub.restore();
   }

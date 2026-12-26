@@ -550,6 +550,7 @@ Deno.test("updateDog saves a client's own dog's profile (dogs only, never a past
         id: 'dog-rex', breed: ' Lab Mix ', dob: '2020-02-02', spayNeuter: 'yes',
         aggressionHistory: 'no', aggressionDetail: 'stale text', healthConcerns: 'yes', healthDetail: 'Arthritis',
         behaviors: ' None ', recall: 'yes', recallDetail: 'Sit', eatsExtras: 'no', feedingDetail: 'stale',
+        hikeMiles: '2.5', weightLbs: '70', medicationCount: '1', houseTrained: 'yes', freshFoodCount: '3', topperCount: '',
         photoPaths: ['rex-2.jpg'],
       },
     }));
@@ -566,6 +567,9 @@ Deno.test("updateDog saves a client's own dog's profile (dogs only, never a past
     assertEquals(saved.recall_detail, 'Sit');
     assertEquals(saved.eats_extras, 'no');
     assertEquals(saved.feeding_detail, null); // "no" clears it
+    // The intake answers (Dec 26, 2026); kibble only means 0 extras.
+    assertEquals([saved.hike_miles, saved.weight_lbs, saved.medication_count, saved.house_trained, saved.fresh_food_count, saved.topper_count], [2.5, 70, 1, 'yes', 0, 0]);
+    assertEquals('intake_score' in saved, false);
     assertEquals(saved.name, 'Rex'); // name isn't editable here
     assertEquals(stub.tables.stay_dogs[0].breed, 'Labrador');
     assertEquals((await res.json()).dogs[0].breed, 'Lab Mix');
@@ -576,7 +580,7 @@ Deno.test("updateDog saves a client's own dog's profile (dogs only, never a past
 
 Deno.test("updateDog refuses someone else's dog, a missing required answer, or bad photo paths - changing nothing", async () => {
   const { token, row } = await sessionFor(OWNER.id);
-  const good = { id: 'dog-rex', breed: 'Lab', dob: '2020-01-01', spayNeuter: 'yes', aggressionHistory: 'no', healthConcerns: 'no', behaviors: 'None', recall: 'yes', eatsExtras: 'no', photoPaths: [] };
+  const good = { id: 'dog-rex', breed: 'Lab', dob: '2020-01-01', spayNeuter: 'yes', aggressionHistory: 'no', healthConcerns: 'no', behaviors: 'None', recall: 'yes', eatsExtras: 'no', hikeMiles: '3', weightLbs: '60', medicationCount: '0', houseTrained: 'yes', photoPaths: [] };
   const stub = stubBackend({ owners: [FULL_OWNER], portal_sessions: [row], settings: [SETTINGS_ROW], dogs: [{ ...REX }, { ...NOT_MINE }], stays: [] });
   try {
     for (const dog of [
@@ -588,6 +592,10 @@ Deno.test("updateDog refuses someone else's dog, a missing required answer, or b
       { ...good, behaviors: ' ' },
       { ...good, recall: '' },
       { ...good, eatsExtras: 'maybe' },
+      { ...good, hikeMiles: '' }, // the intake answers are required here (Dec 26, 2026)
+      { ...good, weightLbs: '-3' },
+      { ...good, houseTrained: '' },
+      { ...good, eatsExtras: 'yes', feedingDetail: 'Chicken', freshFoodCount: '1' }, // toppers missing
       { ...good, dob: '' },
       { ...good, photoPaths: ['../../etc'] },
       { ...good, photoPaths: 'rex.jpg' },

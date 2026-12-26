@@ -1,6 +1,7 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { googleAccessToken, deleteCalendarEvent } from "../_shared/googleCalendar.ts";
+import { scoreIntake } from "../_shared/intakeScore.ts";
 
 // The admin password lives only as a Supabase secret (see `supabase secrets
 // set ADMIN_PASSWORD=...`) — it is never shipped in the client JS bundle,
@@ -49,6 +50,10 @@ interface RawStayLink {
   health_concerns: string | null; health_detail: string | null;
   behaviors: string | null; recall: string | null; recall_detail: string | null;
   eats_extras: string | null; feeding_detail: string | null;
+  // Dec 26, 2026 - the intake score's answers, and the score itself.
+  hike_miles: number | null; weight_lbs: number | null; medication_count: number | null;
+  house_trained: string | null; fresh_food_count: number | null; topper_count: number | null;
+  intake_score: number | null; intake_breakdown: unknown;
   photo_paths: string[];
   stay: Record<string, unknown> | null;
 }
@@ -71,6 +76,9 @@ function shapeDog(d: RawDog) {
       health_concerns: sd.health_concerns, health_detail: sd.health_detail,
       behaviors: sd.behaviors, recall: sd.recall, recall_detail: sd.recall_detail,
       eats_extras: sd.eats_extras, feeding_detail: sd.feeding_detail,
+      hike_miles: sd.hike_miles, weight_lbs: sd.weight_lbs, medication_count: sd.medication_count,
+      house_trained: sd.house_trained, fresh_food_count: sd.fresh_food_count, topper_count: sd.topper_count,
+      intake_score: sd.intake_score ?? null, intake_breakdown: sd.intake_breakdown ?? null,
       photo_paths: sd.photo_paths || [],
       ...sd.stay,
     } as Record<string, unknown>))
@@ -79,7 +87,7 @@ function shapeDog(d: RawDog) {
 }
 
 const DOGS_SELECT =
-  "id, name, breed, dob, spay_neuter, aggression_history, aggression_detail, health_concerns, health_detail, behaviors, recall, recall_detail, eats_extras, feeding_detail, admin_notes, do_not_rebook, owner:owners(id, name, phone, email, vet_name, daycare_enabled, daycare_rate, admin_notes), stay_dogs(name, breed, dob, spay_neuter, aggression_history, aggression_detail, health_concerns, health_detail, behaviors, recall, recall_detail, eats_extras, feeding_detail, photo_paths, stay:stays(id, check_in, check_out, drop_time, pickup_time, notes, estimated_cost, number_of_dogs, submitted_at, waiver_snapshot, billed_at, paid_at, approval_status, approved_at, denied_at, denial_reason, replaces_stay_id, cancelled_at, cancelled_by, cancellation_fee, cancellation_fee_waived_at, statement_id, stay_type, day_rate, waiver_stay_id, meet_greet_options, extra_charges))";
+  "id, name, breed, dob, spay_neuter, aggression_history, aggression_detail, health_concerns, health_detail, behaviors, recall, recall_detail, eats_extras, feeding_detail, hike_miles, weight_lbs, medication_count, house_trained, fresh_food_count, topper_count, admin_notes, do_not_rebook, owner:owners(id, name, phone, email, vet_name, daycare_enabled, daycare_rate, admin_notes), stay_dogs(name, breed, dob, spay_neuter, aggression_history, aggression_detail, health_concerns, health_detail, behaviors, recall, recall_detail, eats_extras, feeding_detail, hike_miles, weight_lbs, medication_count, house_trained, fresh_food_count, topper_count, intake_score, intake_breakdown, photo_paths, stay:stays(id, check_in, check_out, drop_time, pickup_time, notes, estimated_cost, number_of_dogs, submitted_at, waiver_snapshot, billed_at, paid_at, approval_status, approved_at, denied_at, denial_reason, replaces_stay_id, cancelled_at, cancelled_by, cancellation_fee, cancellation_fee_waived_at, statement_id, stay_type, day_rate, waiver_stay_id, meet_greet_options, extra_charges))";
 
 // A request's extra charge lines (Dec 23, 2026), checked and tidied: at
 // most 10, each a description, an amount per day (cents kept) and a whole
@@ -502,7 +510,7 @@ export async function handleRequest(req: Request): Promise<Response> {
       { error: Response } | { dogs: Array<Record<string, unknown>>; waiverStayId: string }
     > {
       const { data: dogRows, error: dogsErr } = await supabase.from("dogs")
-        .select("id, name, breed, dob, spay_neuter, aggression_history, aggression_detail, health_concerns, health_detail, behaviors, recall, recall_detail, eats_extras, feeding_detail, photo_paths")
+        .select("id, name, breed, dob, spay_neuter, aggression_history, aggression_detail, health_concerns, health_detail, behaviors, recall, recall_detail, eats_extras, feeding_detail, hike_miles, weight_lbs, medication_count, house_trained, fresh_food_count, topper_count, photo_paths")
         .eq("owner_id", ownerId).in("id", ids);
       if (dogsErr) throw dogsErr;
       const dogs = (dogRows ?? []) as Array<Record<string, unknown>>;
@@ -532,14 +540,22 @@ export async function handleRequest(req: Request): Promise<Response> {
       if (insertErr) throw insertErr;
       const newStayId = (inserted as { id: string }[])[0].id;
 
-      const { error: linkErr } = await supabase.from("stay_dogs").insert(dogs.map((d) => ({
-        stay_id: newStayId, dog_id: d.id, name: d.name, breed: d.breed, dob: d.dob, spay_neuter: d.spay_neuter,
-        aggression_history: d.aggression_history, aggression_detail: d.aggression_detail,
-        health_concerns: d.health_concerns, health_detail: d.health_detail,
-        behaviors: d.behaviors, recall: d.recall, recall_detail: d.recall_detail,
-        eats_extras: d.eats_extras, feeding_detail: d.feeding_detail,
-        photo_paths: Array.isArray(d.photo_paths) ? d.photo_paths : [],
-      })));
+      const { error: linkErr } = await supabase.from("stay_dogs").insert(dogs.map((d) => {
+        const snapshot = {
+          stay_id: newStayId, dog_id: d.id, name: d.name, breed: d.breed, dob: d.dob, spay_neuter: d.spay_neuter,
+          aggression_history: d.aggression_history, aggression_detail: d.aggression_detail,
+          health_concerns: d.health_concerns, health_detail: d.health_detail,
+          behaviors: d.behaviors, recall: d.recall, recall_detail: d.recall_detail,
+          eats_extras: d.eats_extras, feeding_detail: d.feeding_detail,
+          hike_miles: d.hike_miles, weight_lbs: d.weight_lbs, medication_count: d.medication_count,
+          house_trained: d.house_trained, fresh_food_count: d.fresh_food_count, topper_count: d.topper_count,
+          photo_paths: Array.isArray(d.photo_paths) ? d.photo_paths : [],
+        };
+        // Scored like a request (Dec 26, 2026), from the profile as it is today.
+        // deno-lint-ignore no-explicit-any
+        const intake = scoreIntake(snapshot as any, String(fields.check_in));
+        return { ...snapshot, intake_score: intake?.score ?? null, intake_breakdown: intake?.breakdown ?? null };
+      }));
       if (linkErr) throw linkErr;
 
       await syncStayCalendarEvent(newStayId, { createIfMissing: true });

@@ -275,6 +275,10 @@ export function emptyDog() {
     // recall yes/no (+ optional detail), eats more than kibble yes/no
     // (+ optional detail).
     behaviors: '', recall: '', recallDetail: '', eatsExtras: '', feedingDetail: '',
+    // Dec 26, 2026: the intake score's answers - numbers kept as the
+    // boxes' own strings until submit. The two feeding counts are only
+    // asked after a Yes to "more than just kibble".
+    hikeMiles: '', weightLbs: '', medicationCount: '', houseTrained: '', freshFoodCount: '', topperCount: '',
     // Any number of photos (Sept 21, 2026, multiple since Sept 22,
     // 2026), each tracking its own upload lifecycle - path (the
     // dog-photos Edge Function's Storage path once uploaded),
@@ -332,7 +336,34 @@ export function dogProfileErrors(dog) {
   // the feeding routine whenever the answer is Yes.
   if (!(dog.recallDetail || '').trim()) e.recallDetail = 'Required - type "N/A" if it doesn\'t apply';
   if (dog.eatsExtras === 'yes' && !(dog.feedingDetail || '').trim()) e.feedingDetail = 'Please describe';
+  // The intake score's answers (Dec 26, 2026), all required. The limits
+  // match the server's (supabase/functions/_shared/intakeScore.ts).
+  const hike = numberAnswerError(dog.hikeMiles, { max: 100 });
+  if (hike) e.hikeMiles = hike;
+  const weight = numberAnswerError(dog.weightLbs, { positive: true, max: 400 });
+  if (weight) e.weightLbs = weight;
+  const meds = numberAnswerError(dog.medicationCount, { whole: true, max: 50 });
+  if (meds) e.medicationCount = meds;
+  if (!dog.houseTrained) e.houseTrained = 'Please select an answer';
+  if (dog.eatsExtras === 'yes') {
+    const fresh = numberAnswerError(dog.freshFoodCount, { whole: true, max: 50 });
+    if (fresh) e.freshFoodCount = fresh;
+    const toppers = numberAnswerError(dog.topperCount, { whole: true, max: 50 });
+    if (toppers) e.topperCount = toppers;
+  }
   return e;
+}
+
+// One number box's error, or null if it's fine. 0 is a valid answer
+// unless `positive` (weight).
+function numberAnswerError(value, { whole = false, positive = false, max = 1000 } = {}) {
+  const text = String(value ?? '').trim();
+  if (text === '') return positive ? 'Required' : 'Required (0 is fine)';
+  const n = Number(text);
+  if (!Number.isFinite(n) || n < 0 || (positive && n === 0)) return 'Please enter a number';
+  if (whole && !Number.isInteger(n)) return 'Please enter a whole number';
+  if (n > max) return 'That seems too high - please check it';
+  return null;
 }
 
 // A dog profile as the portal function returns it -> the booking form's
@@ -347,6 +378,8 @@ export function portalDogToFormDog(d) {
     healthConcerns: d.healthConcerns || '', healthDetail: d.healthDetail || '',
     behaviors: d.behaviors || '', recall: d.recall || '', recallDetail: d.recallDetail || '',
     eatsExtras: d.eatsExtras || '', feedingDetail: d.feedingDetail || '',
+    hikeMiles: d.hikeMiles || '', weightLbs: d.weightLbs || '', medicationCount: d.medicationCount || '',
+    houseTrained: d.houseTrained || '', freshFoodCount: d.freshFoodCount || '', topperCount: d.topperCount || '',
     photos: (d.photos || []).map(p => ({ path: p.path, previewUrl: p.url, uploading: false, error: null })),
   };
 }
@@ -519,7 +552,30 @@ export function dogAnswerLines(d) {
       text: d.recall ? answer(d.recall, detail(d.recall_detail)) : 'Not answered.',
       flagged: d.recall === 'no',
     },
+    // The intake score's answers (Dec 26, 2026).
+    ...intakeAnswerLines(d),
   ];
+}
+
+// Hike distance, Weight, Refrigerated ingredients, Toppers, Medications
+// and House trained, as admin sees them. Older stays: "Not answered."
+function intakeAnswerLines(d) {
+  const shown = (v, format) => (v == null || v === '' ? 'Not answered.' : format(Number(v)));
+  return [
+    { label: 'Hike distance', text: shown(d.hike_miles, n => `${n} ${n === 1 ? 'mile' : 'miles'}`) },
+    { label: 'Weight', text: shown(d.weight_lbs, n => `${n} lb`) },
+    { label: 'Refrigerated ingredients', text: shown(d.fresh_food_count, String) },
+    { label: 'Toppers', text: shown(d.topper_count, String) },
+    { label: 'Medications', text: shown(d.medication_count, String) },
+    { label: 'House trained', text: d.house_trained ? (d.house_trained === 'yes' ? 'Yes' : 'No') : 'Not answered.' },
+  ].map(line => ({ ...line, flagged: false }));
+}
+
+// One line of a request card's intake score breakdown, as saved at
+// submission (see supabase/functions/_shared/intakeScore.ts, where the
+// point values live): "2 refrigerated ingredients: minus 30".
+export function formatIntakeLine(line) {
+  return `${line.label}: minus ${line.points}`;
 }
 
 // Meet-and-greet times (Dec 24, 2026, on request): each choice the owner

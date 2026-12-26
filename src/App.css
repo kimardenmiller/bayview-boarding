@@ -275,3 +275,7 @@
 .link-btn { background: none; border: none; padding: 0; color: #7D9B76; font-size: 0.78rem; cursor: pointer; }
 .link-btn--danger { color: #C0392B; }
 .updates-title { font-size: 1.05rem; color: #A3B5C5; margin-bottom: 12px; }
+
+/* Intake screening score on a request card (Dec 26, 2026). */
+.intake-breakdown { margin: 4px 0 2px 18px; padding: 0; }
+.intake-breakdown li { margin: 2px 0; }

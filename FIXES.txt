@@ -92,6 +92,12 @@ DEFERRED (revisit only if it actually blocks something)
 
 COMPLETED
 ---------
+- Dec 26, 2026 (v1.65.0): Intake screening score: new required dog
+  questions (weight, hiking miles, house trained, medications, feeding
+  extras counts), a 0-100 score worked out at submission and saved per
+  stay dog, shown on admin request cards with a breakdown and in Kim and
+  Estee's copy of the request-received text. Never shown to owners.
+  Point values: supabase/functions/_shared/intakeScore.ts.
 - Dec 24, 2026 (v1.64.0): Admin "Updates" tab (on request) replaces
   "Ideas, Bugs & Testers": Change Log on top (new change_log table,
   admin-data list/add/edit/delete actions, a ~20-line box that scrolls

@@ -687,6 +687,14 @@ export default function App() {
         recallDetail: d.recallDetail,
         eatsExtras: d.eatsExtras,
         feedingDetail: d.feedingDetail,
+        // The intake score's answers (Dec 26, 2026) - scored by
+        // submit-booking, never shown back to the owner.
+        hikeMiles: d.hikeMiles,
+        weightLbs: d.weightLbs,
+        medicationCount: d.medicationCount,
+        houseTrained: d.houseTrained,
+        freshFoodCount: d.eatsExtras === 'yes' ? d.freshFoodCount : '',
+        topperCount: d.eatsExtras === 'yes' ? d.topperCount : '',
         photoPaths: d.photos.filter(p => p.path).map(p => p.path),
       })),
       checkIn: form.checkIn,
@@ -743,6 +751,9 @@ export default function App() {
             pickup_time: confirmation.pickup_time,
             estimated_cost: confirmation.estimated_cost,
             message_template: smsTemplates.requestReceived,
+            // Lets send-confirmation add each dog's intake score to Kim and
+            // Estee's copy (Dec 26, 2026) - read server-side, never sent here.
+            stay_id: stay.id,
           }
         });
       } catch (textErr) {

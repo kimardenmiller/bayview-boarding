@@ -1,6 +1,7 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { sessionOwnerId } from "../_shared/portalSession.ts";
+import { cleanIntakeAnswers, scoreIntake } from "../_shared/intakeScore.ts";
 
 // Handles the booking form submission. Replaces the old client-side
 // `supabase.from('stays').insert([record])` call, which worked when a
@@ -64,6 +65,14 @@ interface DogInput {
   recallDetail?: string | null;
   eatsExtras?: string | null;
   feedingDetail?: string | null;
+  // Dec 26, 2026 - the intake score's answers, see _shared/intakeScore.ts.
+  // Numbers may arrive as the form's own strings.
+  hikeMiles?: number | string | null;
+  weightLbs?: number | string | null;
+  medicationCount?: number | string | null;
+  houseTrained?: string | null;
+  freshFoodCount?: number | string | null;
+  topperCount?: number | string | null;
   // Storage paths from the dog-photos Edge Function's own upload
   // responses (Sept 21, 2026; multiple allowed since Sept 22, 2026) -
   // optional, unlike every other field here, so a returning dog's
@@ -148,6 +157,7 @@ function validate(body: BookingInput): string[] {
     body.dogs.forEach((d, i) => {
       if (d?.recall && !YES_NO.includes(d.recall)) errors.push(`dogs[${i}].recall`);
       if (d?.eatsExtras && !YES_NO.includes(d.eatsExtras)) errors.push(`dogs[${i}].eatsExtras`);
+      for (const key of cleanIntakeAnswers(d as Record<string, unknown>).errors) errors.push(`dogs[${i}].${key}`);
     });
   }
   if (body.meetGreetOptions != null && cleanMeetGreet(body.meetGreetOptions) === null) errors.push("meetGreetOptions");
@@ -193,6 +203,8 @@ function newAnswers(d: DogInput) {
     recall_detail: text(d.recallDetail),
     eats_extras: d.eatsExtras || null,
     feeding_detail: d.eatsExtras === "yes" ? text(d.feedingDetail) : null,
+    // Dec 26, 2026 - the intake score's answers.
+    ...cleanIntakeAnswers(d as Record<string, unknown>).columns,
   };
 }
 
@@ -257,7 +269,7 @@ export async function handleRequest(req: Request): Promise<Response> {
     // Find-or-create each dog by (owner, case-insensitive name) - a
     // returning dog updates its existing profile rather than duplicating.
     const { data: existingDogs, error: dogsLookupErr } = await supabase
-      .from("dogs").select("id, name, photo_paths, aggression_detail, health_detail, behaviors, recall_detail, feeding_detail").eq("owner_id", ownerId);
+      .from("dogs").select("id, name, photo_paths, aggression_detail, health_detail, behaviors, recall_detail, feeding_detail, hike_miles, weight_lbs, medication_count, house_trained, fresh_food_count, topper_count").eq("owner_id", ownerId);
     if (dogsLookupErr) throw dogsLookupErr;
 
     const dogIds: string[] = [];
@@ -298,6 +310,11 @@ export async function handleRequest(req: Request): Promise<Response> {
         // Text with no Yes/No in front of it - a blank never erases one on file.
         for (const key of ["behaviors", "recall_detail"] as const) {
           if (!dogFields[key] && match[key]) delete dogFields[key];
+        }
+        // Same for the intake answers (Dec 26, 2026) - an older booking
+        // page that doesn't ask them never wipes the ones on file.
+        for (const key of ["hike_miles", "weight_lbs", "medication_count", "house_trained", "fresh_food_count", "topper_count"] as const) {
+          if (dogFields[key] == null && match[key] != null) delete dogFields[key];
         }
         const { error: updErr } = await supabase.from("dogs").update(dogFields).eq("id", match.id);
         if (updErr) throw updErr;
@@ -340,21 +357,28 @@ export async function handleRequest(req: Request): Promise<Response> {
     // frozen snapshot of what was declared/signed for THIS booking - see
     // the schema comment on stay_dogs. Deliberately separate from the
     // `dogs` upsert above, which keeps the dog's always-current profile.
+    // Each dog's intake score (Dec 26, 2026) is worked out here, once, and
+    // saved with the answers it came from - never sent back in the
+    // response, which goes to the owner's own browser.
     const { error: linkErr } = await supabase.from("stay_dogs").insert(
-      body.dogs!.map((d, i) => ({
-        stay_id: stay.id,
-        dog_id: dogIds[i],
-        name: d.name!.trim(),
-        breed: d.breed!.trim(),
-        dob: d.dob || null,
-        spay_neuter: d.spayNeuter || null,
-        aggression_history: d.aggressionHistory || null,
-        aggression_detail: d.aggressionDetail || null,
-        health_concerns: d.healthConcerns || null,
-        health_detail: d.healthDetail || null,
-        ...newAnswers(d),
-        photo_paths: photoPaths[i],
-      }))
+      body.dogs!.map((d, i) => {
+        const snapshot = {
+          stay_id: stay.id,
+          dog_id: dogIds[i],
+          name: d.name!.trim(),
+          breed: d.breed!.trim(),
+          dob: d.dob || null,
+          spay_neuter: d.spayNeuter || null,
+          aggression_history: d.aggressionHistory || null,
+          aggression_detail: d.aggressionDetail || null,
+          health_concerns: d.healthConcerns || null,
+          health_detail: d.healthDetail || null,
+          ...newAnswers(d),
+          photo_paths: photoPaths[i],
+        };
+        const intake = scoreIntake(snapshot, body.checkIn!);
+        return { ...snapshot, intake_score: intake?.score ?? null, intake_breakdown: intake?.breakdown ?? null };
+      })
     );
     if (linkErr) throw linkErr;
 

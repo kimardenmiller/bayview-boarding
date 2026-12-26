@@ -1,5 +1,5 @@
 import { formatDate, calcAge, formatMoney, policyCancellationFee, formatDaycareBreakdownText, yesDetailText } from '../calc';
-import { DogAnswers, MeetGreetTimes } from './DogAnswers';
+import { DogAnswers, IntakeScore, MeetGreetTimes } from './DogAnswers';
 import CostBreakdown from '../CostBreakdown';
 import Field from '../Field';
 import { useAdminData } from './AdminData';
@@ -240,6 +240,9 @@ export function RequestCard({ stay: s }) {
         </div>
       ))}
       <MeetGreetTimes options={s.meet_greet_options} />
+      {s.perDog.map((pd, i) => (
+        <IntakeScore key={i} dog={pd} prefix={s.perDog.length > 1 ? `${pd.name} — ` : ''} />
+      ))}
       {s.replaces_stay_id && (
         <div className="stay-meta" style={{ color: '#B7791F' }}>
           Date change for their {stayById.has(s.replaces_stay_id)

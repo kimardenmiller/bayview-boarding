@@ -4,8 +4,10 @@ import Field, { RequiredLegend } from './Field';
 import resizeImage from './resizeImage';
 
 // A dog's profile fields (name, photos, breed, DOB, spay/neuter, a
-// Behaviors group - aggression, other behaviors, recall - then feeding
-// and health; the Behaviors group/feeding added Dec 23, 2026) - moved out of BookingFlow's dog page (Oct 30,
+// weight, a Behaviors group - aggression, other behaviors, recall,
+// hiking, house training - then feeding (+ extras counts) and health,
+// then medications; the Behaviors group/feeding added Dec 23, 2026, the
+// intake score's questions Dec 26, 2026) - moved out of BookingFlow's dog page (Oct 30,
 // 2026) so My Stays' profile editor asks exactly the same questions the
 // same way. Its own module, like Field/CostBreakdown, so neither lazy
 // chunk has to import the other. `onField(field, value)` sets one field
@@ -104,6 +106,9 @@ export default function DogProfileFields({ dog, onField, errors, showName = true
           <option value="under1">Not yet (under 1 year)</option>
         </select>
       </Field>
+      <Field label="How much does your dog weigh, in pounds?" error={errors.weightLbs} required>
+        <NumberBox label="Weight in pounds" value={dog.weightLbs} onChange={v => onField('weightLbs', v)} step="any" />
+      </Field>
       <h3 className="dog-section-heading">Behaviors</h3>
       <Field label="Any aggression history toward people or dogs?" error={errors.aggressionHistory} required>
         <YesNo name="Aggression history" value={dog.aggressionHistory} onChange={v => onField('aggressionHistory', v)} />
@@ -127,6 +132,12 @@ export default function DogProfileFields({ dog, onField, errors, showName = true
       <Field label="Tell us more about your dog's recall, and about any other commands your dog responds to." error={errors.recallDetail} required>
         <textarea aria-label="Recall details" value={dog.recallDetail} onChange={e => onField('recallDetail', e.target.value)} rows={2} placeholder="e.g., Comes right away at home, but not around squirrels or other dogs. Knows sit, stay, down, and leave it." />
       </Field>
+      <Field label="How many miles can your dog hike on a vigorous hike?" error={errors.hikeMiles} required>
+        <NumberBox label="Hike miles" value={dog.hikeMiles} onChange={v => onField('hikeMiles', v)} step="0.5" />
+      </Field>
+      <Field label="Is your dog reliably house trained?" error={errors.houseTrained} required>
+        <YesNo name="House trained" value={dog.houseTrained} onChange={v => onField('houseTrained', v)} />
+      </Field>
       <Field
         label="Does your dog eat more than just kibble?"
         hint="Extras include toppers, fresh or refrigerated food, or supplements."
@@ -136,6 +147,16 @@ export default function DogProfileFields({ dog, onField, errors, showName = true
         <div className="field-note"><em>Extras beyond plain kibble typically carry a small daily per-ingredient charge. We'll confirm your extras before we book your stay.</em></div>
         <YesNo name="Feeding extras" value={dog.eatsExtras} onChange={v => onField('eatsExtras', v)} />
       </Field>
+      {dog.eatsExtras === 'yes' && (
+        <>
+          <Field label="How many refrigerated or fresh food ingredients?" error={errors.freshFoodCount} required>
+            <NumberBox label="Refrigerated ingredients" value={dog.freshFoodCount} onChange={v => onField('freshFoodCount', v)} />
+          </Field>
+          <Field label="How many toppers or supplements?" error={errors.topperCount} required>
+            <NumberBox label="Toppers or supplements" value={dog.topperCount} onChange={v => onField('topperCount', v)} />
+          </Field>
+        </>
+      )}
       {dog.eatsExtras === 'yes' && (
         <Field label="Please describe the feeding routine, including ingredients and how often." error={errors.feedingDetail} required>
           <textarea aria-label="Feeding routine" value={dog.feedingDetail} onChange={e => onField('feedingDetail', e.target.value)} rows={3} />
@@ -149,7 +170,21 @@ export default function DogProfileFields({ dog, onField, errors, showName = true
           <textarea aria-label="Health details" value={dog.healthDetail} onChange={e => onField('healthDetail', e.target.value)} rows={3} placeholder="Describe any conditions, limitations, or sensitivities" />
         </Field>
       )}
+      <Field label="How many medications does your dog take?" error={errors.medicationCount} required>
+        <NumberBox label="Number of medications" value={dog.medicationCount} onChange={v => onField('medicationCount', v)} />
+      </Field>
     </>
+  );
+}
+
+// A number box for the intake score's answers (Dec 26, 2026). 0 is a
+// valid answer; `step` is "1" for counts, "0.5" for hiking miles.
+function NumberBox({ label, value, onChange, step = '1' }) {
+  return (
+    <input
+      type="number" min="0" step={step} inputMode={step === '1' ? 'numeric' : 'decimal'}
+      aria-label={label} value={value} onChange={e => onChange(e.target.value)}
+    />
   );
 }
 

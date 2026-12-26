@@ -141,8 +141,10 @@ async function sendTwilioSms(to: string, body: string): Promise<{ ok: boolean; r
 // request (Sept 18, 2026): they should see exactly what every client text
 // said without being on the thread themselves. Never allowed to affect the
 // client send's own success/failure - a failed copy is only logged.
-async function notifyOwnersOfClientText(ownerName: string, ownerPhone: string, message: string, phones: string[]): Promise<void> {
-  const notice = buildOwnerCopyNotice(ownerName || "a client", ownerPhone || "", message);
+// `adminNote` (Dec 26, 2026) is extra text for Kim/Estee's copy only -
+// the intake scores on a request-received text - never the client's.
+async function notifyOwnersOfClientText(ownerName: string, ownerPhone: string, message: string, phones: string[], adminNote = ""): Promise<void> {
+  const notice = buildOwnerCopyNotice(ownerName || "a client", ownerPhone || "", message) + (adminNote ? `\n\n${adminNote}` : "");
   for (const phone of phones) {
     if (!phone) continue; // not yet set in Admin - nothing to send to
     try {
@@ -179,6 +181,27 @@ async function fetchFooterAndPhones(): Promise<{ footer: string; primaryPhone: s
   };
 }
 
+// "Buddy: intake score 72 / 100", one line per scored dog on the stay
+// (Dec 26, 2026) - read from the database by stay id, since the score is
+// never sent to the owner's browser to pass along. Best-effort: a failed
+// read just leaves the lines off. Admin-only - only ever added to the
+// Kim/Estee copy below, never to the client's own text.
+export async function intakeScoreNote(stayId: unknown): Promise<string> {
+  if (typeof stayId !== "string" || !/^[0-9a-f-]{36}$/i.test(stayId)) return "";
+  try {
+    const supabase = createClient(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY);
+    const { data, error } = await supabase.from("stay_dogs").select("name, intake_score").eq("stay_id", stayId);
+    if (error) throw error;
+    return ((data ?? []) as { name: string; intake_score: number | null }[])
+      .filter((d) => d.intake_score != null)
+      .map((d) => `${d.name}: intake score ${d.intake_score} / 100`)
+      .join("\n");
+  } catch (err) {
+    console.error("Intake score read failed:", (err as Error).message);
+    return "";
+  }
+}
+
 // Exported (rather than only passed inline to serve()) so it can be unit
 // tested directly with a constructed Request - no live server needed.
 export async function handleRequest(req: Request): Promise<Response> {
@@ -194,7 +217,7 @@ export async function handleRequest(req: Request): Promise<Response> {
       type, owner_name, owner_phone, dog_name, check_in, check_out,
       drop_time, pickup_time, estimated_cost, final_cost,
       message_template, packing_list, billing_breakdown, denial_reason, cancellation_fee,
-      extra_charges,
+      extra_charges, stay_id,
     } = JSON.parse(text);
     const extraChargesText = formatExtraCharges(extra_charges);
 
@@ -318,7 +341,8 @@ export async function handleRequest(req: Request): Promise<Response> {
     // background send here could just never go out. A failed copy still
     // can't fail the client send itself (already succeeded above) -
     // notifyOwnersOfClientText only logs its own errors.
-    await notifyOwnersOfClientText(owner_name, owner_phone, message, [primaryPhone, secondaryPhone]);
+    const adminNote = type === "request_received" ? await intakeScoreNote(stay_id) : "";
+    await notifyOwnersOfClientText(owner_name, owner_phone, message, [primaryPhone, secondaryPhone], adminNote);
 
     return json({ success: true, sid: (result as { sid?: string }).sid });
   } catch (err) {

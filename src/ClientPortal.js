@@ -258,6 +258,10 @@ function DogCard({ dog, onSave }) {
       healthConcerns: draft.healthConcerns, healthDetail: draft.healthDetail,
       behaviors: draft.behaviors, recall: draft.recall, recallDetail: draft.recallDetail,
       eatsExtras: draft.eatsExtras, feedingDetail: draft.feedingDetail,
+      hikeMiles: draft.hikeMiles, weightLbs: draft.weightLbs, medicationCount: draft.medicationCount,
+      houseTrained: draft.houseTrained,
+      freshFoodCount: draft.eatsExtras === 'yes' ? draft.freshFoodCount : '',
+      topperCount: draft.eatsExtras === 'yes' ? draft.topperCount : '',
       photoPaths: draft.photos.filter(p => p.path).map(p => p.path),
     });
     setSaving(false);

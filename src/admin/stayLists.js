@@ -26,6 +26,10 @@ export function perDogEntryFor(d, s) {
     health_concerns: s.health_concerns, health_detail: s.health_detail,
     behaviors: s.behaviors, recall: s.recall, recall_detail: s.recall_detail,
     eats_extras: s.eats_extras, feeding_detail: s.feeding_detail,
+    // The intake score (Dec 26, 2026), saved at submission, and its answers.
+    hike_miles: s.hike_miles, weight_lbs: s.weight_lbs, medication_count: s.medication_count,
+    house_trained: s.house_trained, fresh_food_count: s.fresh_food_count, topper_count: s.topper_count,
+    intake_score: s.intake_score ?? null, intake_breakdown: s.intake_breakdown ?? null,
     photoUrls: s.photoUrls || [],
     // The dog's own CURRENT flag and private notes (Dec 23, 2026), not a
     // per-stay snapshot - a request card warns for a dog flagged today.
@@ -158,6 +162,8 @@ export function buildStayLists(dogs, today = todayISO()) {
       health_concerns: d.health_concerns, health_detail: d.health_detail,
       behaviors: d.behaviors, recall: d.recall, recall_detail: d.recall_detail,
       eats_extras: d.eats_extras, feeding_detail: d.feeding_detail,
+      hike_miles: d.hike_miles, weight_lbs: d.weight_lbs, medication_count: d.medication_count,
+      house_trained: d.house_trained, fresh_food_count: d.fresh_food_count, topper_count: d.topper_count,
       admin_notes: d.admin_notes || '', do_not_rebook: !!d.do_not_rebook,
     });
     c.dogRecords.push(d);

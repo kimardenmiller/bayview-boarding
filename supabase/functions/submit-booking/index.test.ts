@@ -625,3 +625,55 @@ Deno.test('a date change is refused, writing nothing, without a valid login, for
     }
   }
 });
+
+// Intake screening score (Dec 26, 2026): worked out at submission, saved
+// with the stay's dog snapshot, never sent back to the owner's browser.
+const SCORED_DOG = {
+  name: 'Bruno', breed: 'Mastiff', dob: '2020-01-01', spayNeuter: 'yes',
+  aggressionHistory: 'no', healthConcerns: 'yes', healthDetail: 'Hips', behaviors: 'None',
+  recall: 'yes', recallDetail: 'Good', eatsExtras: 'yes', feedingDetail: 'Chicken + fish oil',
+  hikeMiles: '3', weightLbs: '95', medicationCount: '1', houseTrained: 'yes', freshFoodCount: '1', topperCount: '1',
+};
+
+Deno.test('intake score: saved on the stay snapshot with its answers, not returned to the browser', async () => {
+  const stub = stubSupabase();
+  try {
+    const res = await handleRequest(postRequest(validBooking({ dogs: [SCORED_DOG] })));
+    assertEquals(res.status, 200);
+    const sd = stub.db.stayDogs[0];
+    assertEquals(sd.intake_score, 50);
+    assertEquals((sd.intake_breakdown as unknown[]).length, 6);
+    assertEquals([sd.hike_miles, sd.weight_lbs, sd.medication_count, sd.house_trained, sd.fresh_food_count, sd.topper_count], [3, 95, 1, 'yes', 1, 1]);
+    // The dog's own profile gets the answers but no score.
+    assertEquals(stub.db.dogs[0].weight_lbs, 95);
+    assertEquals('intake_score' in stub.db.dogs[0], false);
+    assertEquals(JSON.stringify(await res.json()).includes('intake'), false);
+  } finally {
+    stub.restore();
+  }
+});
+
+Deno.test('intake score: an older booking page without the new answers saves "Not scored" (null)', async () => {
+  const stub = stubSupabase();
+  try {
+    const res = await handleRequest(postRequest(validBooking()));
+    assertEquals(res.status, 200);
+    assertEquals(stub.db.stayDogs[0].intake_score, null);
+    assertEquals(stub.db.stayDogs[0].intake_breakdown, null);
+  } finally {
+    stub.restore();
+  }
+});
+
+Deno.test('intake score: a nonsense answer is refused', async () => {
+  const stub = stubSupabase();
+  try {
+    const res = await handleRequest(postRequest(validBooking({ dogs: [{ ...SCORED_DOG, weightLbs: '-5', medicationCount: '1.5' }] })));
+    assertEquals(res.status, 400);
+    const data = await res.json();
+    assert(data.error.includes('dogs[0].weightLbs'));
+    assert(data.error.includes('dogs[0].medicationCount'));
+  } finally {
+    stub.restore();
+  }
+});
