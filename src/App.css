@@ -279,3 +279,8 @@
 /* Intake screening score on a request card (Dec 26, 2026). */
 .intake-breakdown { margin: 4px 0 2px 18px; padding: 0; }
 .intake-breakdown li { margin: 2px 0; }
+
+/* Missing fields in red (Dec 26, 2026): the label turns red too, since a
+   Yes/No checkbox pair has no border to color. */
+.field--error > .field-label { color: #C0392B; }
+.dog-page-missing { margin-top: 8px; }

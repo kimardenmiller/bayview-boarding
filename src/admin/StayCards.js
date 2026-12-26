@@ -212,6 +212,16 @@ function ExtraChargesBox({ stay: s }) {
   );
 }
 
+// Each dog's intake score (Dec 26, 2026), always at the top of the card,
+// right under its title - on every list, not only Requests. Daycare days
+// are never scored, so they show nothing rather than "Not scored".
+function IntakeScores({ stay: s }) {
+  if (s.stay_type === 'daycare') return null;
+  return s.perDog.map((pd, i) => (
+    <IntakeScore key={i} dog={pd} prefix={s.perDog.length > 1 ? `${pd.name} — ` : ''} />
+  ));
+}
+
 export function RequestCard({ stay: s }) {
   const {
     expandedStayId, setExpandedStayId, editingStayId, setEditingStayId, lists,
@@ -233,6 +243,7 @@ export function RequestCard({ stay: s }) {
           {isExpanded ? 'Hide' : 'View'}
         </button>
       </div>
+      <IntakeScores stay={s} />
       <div className="stay-meta">{formatDate(s.check_in)} – {formatDate(s.check_out)}</div>
       {s.perDog.filter(pd => pd.doNotRebook).map((pd, i) => (
         <div key={i} className="stay-flag stay-flag--do-not-rebook">
@@ -240,9 +251,6 @@ export function RequestCard({ stay: s }) {
         </div>
       ))}
       <MeetGreetTimes options={s.meet_greet_options} />
-      {s.perDog.map((pd, i) => (
-        <IntakeScore key={i} dog={pd} prefix={s.perDog.length > 1 ? `${pd.name} — ` : ''} />
-      ))}
       {s.replaces_stay_id && (
         <div className="stay-meta" style={{ color: '#B7791F' }}>
           Date change for their {stayById.has(s.replaces_stay_id)
@@ -372,6 +380,7 @@ export function StayCard({ stay: s, summary }) {
           {isExpanded ? 'Hide' : 'View'}
         </button>
       </div>
+      <IntakeScores stay={s} />
       <div className="stay-meta">
         {s.stay_type === 'daycare' ? formatDate(s.check_in) : `${formatDate(s.check_in)} – ${formatDate(s.check_out)}`}
       </div>

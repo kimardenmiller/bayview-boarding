@@ -297,28 +297,28 @@ function MeetGreetFields({ value, onChange, errors = [] }) {
 // owner page now (see StepOwner); only per-dog fields live here - in
 // DogProfileFields since Oct 30, 2026, shared with My Stays.
 function StepDogPage({ data, onChange, index, onNext, onBack }) {
-  const [errors, setErrors] = useState({});
   const dog = data.dogs[index];
 
   function updateDog(field, value) {
     onChange('dogs', dogs => dogs.map((d, i) => i === index ? { ...d, [field]: value } : d));
   }
 
-  function validate() {
-    const e = dogProfileErrors(dog);
-    setErrors(e);
-    return Object.keys(e).length === 0;
-  }
-
-  const canContinue = Object.keys(dogProfileErrors(dog)).length === 0;
+  // Checked live (Dec 26, 2026, on request): while Done is gray, every
+  // missing or invalid field shows in red with its message, so the owner
+  // can see exactly what's left rather than a button that won't click.
+  const errors = dogProfileErrors(dog);
+  const canContinue = Object.keys(errors).length === 0;
 
   return (
     <div className="step">
       <h2 className="step-title">Dog {index + 1}</h2>
       <DogProfileFields dog={dog} onField={updateDog} errors={errors} />
+      {!canContinue && (
+        <p className="field-error dog-page-missing">Please fill in the fields marked in red to finish this dog.</p>
+      )}
       <div className="step-actions">
         <button className="btn-secondary" onClick={onBack}>← Back to Dogs</button>
-        <button className="btn-primary" onClick={() => validate() && onNext()} disabled={!canContinue}>Done</button>
+        <button className="btn-primary" onClick={onNext} disabled={!canContinue}>Done</button>
       </div>
     </div>
   );

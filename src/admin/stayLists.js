@@ -19,6 +19,16 @@ export function cancellationFeeOwed(s) {
 
 // Each dog's own frozen breed/DOB/aggression/health snapshot for a
 // specific stay, plus its photos.
+// A dog's most recent intake score (Dec 26, 2026) for the top of its
+// Clients page entry: the newest-check-in stay that has one.
+export function latestIntakeScore(stays) {
+  const scored = (stays || []).filter(s => s.intake_score != null)
+    .sort((a, b) => (b.check_in || '').localeCompare(a.check_in || ''));
+  return scored.length
+    ? { intake_score: scored[0].intake_score, intake_breakdown: scored[0].intake_breakdown ?? null, intake_check_in: scored[0].check_in }
+    : { intake_score: null, intake_breakdown: null, intake_check_in: null };
+}
+
 export function perDogEntryFor(d, s) {
   return {
     name: d.name, breed: s.breed, dob: s.dob,
@@ -165,6 +175,7 @@ export function buildStayLists(dogs, today = todayISO()) {
       hike_miles: d.hike_miles, weight_lbs: d.weight_lbs, medication_count: d.medication_count,
       house_trained: d.house_trained, fresh_food_count: d.fresh_food_count, topper_count: d.topper_count,
       admin_notes: d.admin_notes || '', do_not_rebook: !!d.do_not_rebook,
+      ...latestIntakeScore(d.stays),
     });
     c.dogRecords.push(d);
   });

@@ -19,7 +19,7 @@ export function DogAnswers({ dog, prefix = '' }) {
 // "Intake score: 72 / 100" and a See breakdown link listing each line
 // that took points off, both as saved at submission. Admin-only guidance.
 // A stay from before the score existed shows "Not scored".
-export function IntakeScore({ dog, prefix = '' }) {
+export function IntakeScore({ dog, prefix = '', suffix = '' }) {
   const [open, setOpen] = useState(false);
   if (dog.intake_score == null) {
     return <div className="stay-meta intake-score">{prefix}Intake score: Not scored</div>;
@@ -27,7 +27,7 @@ export function IntakeScore({ dog, prefix = '' }) {
   const lines = Array.isArray(dog.intake_breakdown) ? dog.intake_breakdown : [];
   return (
     <div className="stay-meta intake-score">
-      <span>{prefix}Intake score: {dog.intake_score} / 100</span>{' '}
+      <span>{prefix}Intake score: {dog.intake_score} / 100{suffix}</span>{' '}
       <button type="button" className="link-btn" onClick={() => setOpen(o => !o)}>
         {open ? 'Hide breakdown' : 'See breakdown'}
       </button>

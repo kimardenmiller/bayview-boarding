@@ -5435,3 +5435,61 @@ describe('Intake screening score (Dec 26, 2026)', () => {
     }
   });
 });
+
+describe('Intake score placement and missing fields in red (Dec 26, 2026, round 2)', () => {
+  test('a blank new dog shows its missing fields in red while Done is gray, and the red clears as they are filled', async () => {
+    await goToOwnerStep();
+    fireEvent.click(screen.getByText('+ Add your first dog'));
+    expect(screen.getByText('Done')).toBeDisabled();
+    expect(screen.getByText('Please fill in the fields marked in red to finish this dog.')).toBeInTheDocument();
+    const breedField = screen.getByPlaceholderText('e.g., Golden Retriever').closest('.field');
+    expect(breedField).toHaveClass('field--error');
+    expect(screen.getByRole('group', { name: 'House trained' }).closest('.field')).toHaveClass('field--error');
+
+    await userEvent.type(screen.getByPlaceholderText('e.g., Buddy'), 'Rex');
+    await userEvent.type(screen.getByPlaceholderText('e.g., Golden Retriever'), 'Labrador');
+    expect(breedField).not.toHaveClass('field--error');
+    fireEvent.change(document.querySelector('input[type="date"]'), { target: { value: '2020-01-01' } });
+    answerDogQuestions();
+    expect(screen.getByText('Done')).not.toBeDisabled();
+    expect(screen.queryByText('Please fill in the fields marked in red to finish this dog.')).not.toBeInTheDocument();
+    expect(document.querySelectorAll('.field--error')).toHaveLength(0);
+    // Owners never see a score, even after answering every scored question.
+    expect(screen.queryByText(/intake score/i)).not.toBeInTheDocument();
+  });
+
+  test('the score shows at the top of every stay card, not only requests, without opening the card', async () => {
+    const dogs = [{
+      ...REQUESTS_DOGS[0],
+      stays: [{ ...REQUESTS_DOGS[0].stays[1], intake_score: 85, intake_breakdown: [{ label: 'Hikes 2.5 miles', points: 10 }] }],
+    }];
+    await loginAsAdminWithRequests(dogs);
+    const card = within(document.querySelector('.upcoming-section')).getByText('Bud — Kim').closest('.stay-card');
+    const score = within(card).getByText('Intake score: 85 / 100');
+    // Right under the title, above the dates.
+    expect(card.children[1]).toBe(score.closest('.intake-score'));
+    fireEvent.click(within(card).getByText('See breakdown'));
+    expect(within(card).getByText('Hikes 2.5 miles: minus 10')).toBeInTheDocument();
+  });
+
+  test('the request card puts the score right under its title too', async () => {
+    await loginAsAdminWithRequests();
+    const card = within(document.querySelector('.requests-section')).getByText('Bud — Kim').closest('.stay-card');
+    expect(card.children[1]).toBe(within(card).getByText('Intake score: Not scored'));
+  });
+
+  test('each dog on the Clients owner page shows its latest score at the top', async () => {
+    const dogs = [{
+      ...REQUESTS_DOGS[0],
+      stays: [
+        { ...REQUESTS_DOGS[0].stays[0], intake_score: 60, intake_breakdown: [] },
+        { ...REQUESTS_DOGS[0].stays[1], intake_score: 85, intake_breakdown: [] },
+      ],
+    }];
+    await loginAsAdminWithRequests(dogs);
+    openAdminTab('Clients');
+    fireEvent.click(within(document.querySelector('.clients-section')).getByText('Kim'));
+    const dogBox = within(document.querySelector('.client-dogs'));
+    expect(dogBox.getByText(`Intake score: 85 / 100 (latest, ${formatDate(daysFromToday(10))} stay)`)).toBeInTheDocument();
+  });
+});

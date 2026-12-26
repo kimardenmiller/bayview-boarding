@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { DogAnswers } from './DogAnswers';
+import { DogAnswers, IntakeScore } from './DogAnswers';
 import { buildStatement, calcAge, calcCostBreakdown, calcDaycareCost, formatDate, formatMoney, isoFromLocalDate, todayISO, yesDetailText } from '../calc';
 import CostBreakdown from '../CostBreakdown';
 import Field from '../Field';
@@ -85,6 +85,7 @@ function ClientPage({ client: c, onBack }) {
               {d.dob ? ` · DOB: ${formatDate(d.dob)} · Age: ${calcAge(d.dob)}` : ''}
               {d.spay_neuter ? ` · Spayed/neutered: ${d.spay_neuter}` : ''}
             </div>
+            <IntakeScore dog={d} suffix={d.intake_check_in ? ` (latest, ${formatDate(d.intake_check_in)} stay)` : ''} />
             {d.aggression_history === 'yes' && <div className="stay-flag">⚠ Aggression noted: {yesDetailText(d.aggression_detail)}</div>}
             {d.health_concerns === 'yes' && <div className="stay-flag">⚕ Health note: {yesDetailText(d.health_detail)}</div>}
             <DogAnswers dog={d} />

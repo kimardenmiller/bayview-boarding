@@ -92,6 +92,9 @@ DEFERRED (revisit only if it actually blocks something)
 
 COMPLETED
 ---------
+- Dec 26, 2026 (v1.65.1): Intake score always at the top of every admin stay card
+  (every list) and of each dog on the Clients page (latest score); booking dog
+  page shows missing fields in red while Done is gray. Score never shown to owners.
 - Dec 26, 2026 (v1.65.0): Intake screening score: new required dog
   questions (weight, hiking miles, house trained, medications, feeding
   extras counts), a 0-100 score worked out at submission and saved per
